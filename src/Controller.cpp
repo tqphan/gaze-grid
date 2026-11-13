@@ -745,9 +745,9 @@ void Controller::trackGaze(double x,double y,bool overDesktop){
  if(gazeEnabled&&!paused&&ready()&&gazeAge.isValid())pointer.follow({x,y},overDesktop);
 }
 void Controller::displayChanged(){
- if(!paused)togglePause();else{runner.cancel();endButtonHold();gameController.reset();activeJoystick=-1;pointer.cancel();dwell.reset();}
+ localInput.cancelComposition();runner.cancel();endButtonHold();gameController.reset();activeJoystick=-1;portal.releaseAll();pointer.cancel();dwell.reset();
  gazeAge.invalidate();gazeSmoothing.reset();millMouseSmoothing.reset();emit gazePoint(0,0,false);
- actionStatus="Display configuration changed. Check tracker calibration and resume when ready.";emit changed();
+ actionStatus="Display configuration changed.";emit changed();
 }
 bool Controller::isSleepKey(const QString &key) const{
  if(!key.startsWith("key:"))return false;

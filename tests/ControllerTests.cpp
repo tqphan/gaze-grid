@@ -1949,12 +1949,15 @@ private slots:
   for(int i=0;i<8;++i){controller.hover("CancelTarget");QTest::qWait(50);}
   QVERIFY(controller.executeCommands({}));
  }
- void displayChangePausesAndCancelsOutput(){
+ void displayChangePreservesPauseStateAndCancelsOutput(){
   Controller controller;
   QVERIFY(controller.executeCommands({QVariantMap{{"tag","Wait"},{"text","10000"}}}));
-  controller.displayChanged();QVERIFY(controller.property("paused").toBool());
+  controller.displayChanged();QVERIFY(!controller.property("paused").toBool());
+  QVERIFY(!controller.executingCommands());
   QVERIFY(controller.property("actionStatus").toString().contains("Display configuration changed"));
   QVERIFY(controller.executeCommands({}));
+  controller.togglePause();
+  controller.displayChanged();QVERIFY(controller.property("paused").toBool());
  }
  void inactiveDesktopCancelsCommandsAndRejectsInput(){
   Controller controller;controller.openLayout("keyboard-conversation-bottom",false);
