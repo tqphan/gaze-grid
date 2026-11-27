@@ -128,6 +128,7 @@ class Controller:public QObject{
  Q_PROPERTY(bool removeCompletionSpaceBeforePunctuation READ removeCompletionSpaceBeforePunctuation WRITE setRemoveCompletionSpaceBeforePunctuation NOTIFY changed)
  Q_PROPERTY(bool predictNextWord READ predictNextWord WRITE setPredictNextWord NOTIFY changed)
  Q_PROPERTY(bool hideKeyboardDuringMouseActions MEMBER hideKeyboardDuringMouseActions NOTIFY changed)
+ Q_PROPERTY(bool hideKeyboardWhenTakingScreenshots MEMBER hideKeyboardWhenTakingScreenshots NOTIFY changed)
  Q_PROPERTY(bool keyboardTemporarilyHidden READ keyboardTemporarilyHidden NOTIFY changed)
  Q_PROPERTY(bool targeting MEMBER targeting NOTIFY changed)
  Q_PROPERTY(QString targetPrompt READ targetPrompt NOTIFY changed)
@@ -224,7 +225,7 @@ public:
  QString targetPrompt()const{return zoomAnimating?"Zooming in…":magnifierReady?"Choose the precise target in the magnified image":pointer.prompt();}
  QImage magnifierImage()const{return magnifiedImage;}
  QStringList heldPointerButtons()const{return pointer.heldButtons();}
- bool keyboardTemporarilyHidden()const{return hideKeyboardDuringMouseActions&&(pointer.hidesKeyboard()||(mouseActionSequence&&runner.busy()));}
+ bool keyboardTemporarilyHidden()const{return screenshotKeyboardHidden||(hideKeyboardDuringMouseActions&&(pointer.hidesKeyboard()||(mouseActionSequence&&runner.busy())));}
  bool magneticCursor()const{return pointer.magnetic();}
  bool lookScrolling()const{return pointer.lookScrolling();}
  QPointF scrollCentre()const{return pointer.scrollCentre();}
@@ -404,6 +405,9 @@ private:
  bool preserveTogglesBetweenLayouts=false;
  bool cycleModifiersOnHover=false;
  bool hideKeyboardDuringMouseActions=false;
+ bool hideKeyboardWhenTakingScreenshots=false;
+ bool screenshotKeyboardHidden=false;
+ QTimer screenshotRestoreTimer;
  bool mouseActionSequence=false;
  bool gazeIndicatorMorph=false;
  int millMouseSpeed=0;

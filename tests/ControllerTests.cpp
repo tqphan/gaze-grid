@@ -1285,6 +1285,30 @@ private slots:
   c.setProperty("suggestions",QStringList{});QCOMPARE(c.hover("suggest:0"),0.0);
  }
 
+ void hideKeyboardScreenshotLifecycle(){
+  Controller c;c.resetPreferences();
+  QVERIFY(!c.property("hideKeyboardWhenTakingScreenshots").toBool());
+  c.setProperty("hideKeyboardWhenTakingScreenshots",true);QVERIFY(c.savePreferences());
+  {Controller restored;QVERIFY(restored.property("hideKeyboardWhenTakingScreenshots").toBool());}
+  auto values=ProfileStore::defaults();values["hideKeyboardWhenTakingScreenshots"]="invalid";QVERIFY(!ProfileStore::valid(values));
+  int presses=0;bool hiddenAtPress=false;
+  c.configureInputMethod([](QString){return true;},[&](QString name,bool down){
+   if(name=="SYSRQ"&&down){++presses;hiddenAtPress=c.keyboardTemporarilyHidden();}return true;
+  });c.inputContextChanged(true,false);
+  const QVariantList action{QVariantMap{{"tag","Action"},{"text","PrintScreen"}}};
+  QVERIFY(c.executeCommands(action));QTRY_VERIFY(c.keyboardTemporarilyHidden());QCOMPARE(presses,0);
+  c.clickCommand("CancelTarget");QVERIFY(!c.keyboardTemporarilyHidden());
+  QTest::qWait(200);QCOMPARE(presses,0);
+  QVERIFY(c.executeCommands(action));QTRY_COMPARE(presses,1);QVERIFY(hiddenAtPress);
+  QTRY_VERIFY(!c.keyboardTemporarilyHidden());
+  c.setProperty("hideKeyboardWhenTakingScreenshots",false);
+  QVERIFY(c.executeCommands(action));QTRY_COMPARE(presses,2);QVERIFY(!hiddenAtPress);
+  c.setProperty("hideKeyboardWhenTakingScreenshots",true);
+  c.configureInputMethod([](QString){return true;},[](QString,bool){return false;});
+  QVERIFY(c.executeCommands(action));QTRY_VERIFY(c.keyboardTemporarilyHidden());
+  QTRY_VERIFY(!c.executingCommands());QVERIFY(!c.keyboardTemporarilyHidden());
+  c.resetPreferences();QVERIFY(c.savePreferences());
+ }
  void hideKeyboardMouseActionLifecycle(){
   Controller c;c.configureInputMethod([](QString){return true;},[](QString,bool){return true;});c.inputContextChanged(true,false);
   c.setProperty("hideKeyboardDuringMouseActions",true);QVERIFY(c.savePreferences());

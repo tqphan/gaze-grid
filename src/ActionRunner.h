@@ -19,6 +19,8 @@ public:
     std::function<bool()> canCommitText;
     std::function<PredictionLanguage::PunctuationSpacing(QString)> punctuationSpacing;
     std::function<bool(QString)> supportsPhysicalKey;
+    // Return a delay before executing a command; called again after the delay.
+    std::function<int(const QVariantMap &)> prepareCommand;
     std::function<bool(QString)> performAction;
     std::function<void(QString)> speakLabel;
     std::function<bool(QString)> supportsAction;

@@ -834,6 +834,7 @@ Window {
        SettingSlider {label:"Long key labels";displayValue:controller.longLabelScale+"%";from:50;to:200;stepSize:5;value:controller.longLabelScale;onMoved:controller.longLabelScale=value}
        SettingSlider {label:"Click duration";displayValue:controller.clickDurationMs+" ms";from:0;to:250;stepSize:25;value:controller.clickDurationMs;onMoved:controller.clickDurationMs=Math.round(value/25)*25}
        SettingsCheckBox {text:"Temporarily hide keyboard during mouse actions";checked:controller.hideKeyboardDuringMouseActions;onToggled:controller.hideKeyboardDuringMouseActions=checked}
+       SettingsCheckBox {text:"Hide keyboard when taking screenshots";checked:controller.hideKeyboardWhenTakingScreenshots;onToggled:controller.hideKeyboardWhenTakingScreenshots=checked}
       }
      }
      SettingsCard {

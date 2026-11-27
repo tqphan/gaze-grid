@@ -105,7 +105,13 @@ void ActionRunner::step(){
         const auto copy=transient;for(auto k:copy)if(!key(k,false)){fail("Could not release key");return;}
         running=false;queue.clear();emit stateChanged();emit finished();return;
     }
-    auto command=queue[index++].toMap();auto tag=command["tag"].toString();QString value=command["text"].toString();bool ok=true;
+    auto command=queue[index].toMap();
+    if(prepareCommand){
+        const int delay=prepareCommand(command);
+        if(!running)return;
+        if(delay>0){timer.start(delay);return;}
+    }
+    ++index;auto tag=command["tag"].toString();QString value=command["text"].toString();bool ok=true;
     if(physicalText&&tag=="Text"&&command.contains("systemText"))value=command["systemText"].toString();
     const bool consumesLatch=(tag=="Text"&&!value.isEmpty())||(tag=="Action"&&!KeyNames::functionKey(value).isEmpty()&&!modifierKeys.contains(KeyNames::functionKey(value)));
     if(tag=="Wait"){timer.start(value.toInt());return;}
