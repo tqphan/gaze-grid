@@ -3,6 +3,7 @@ import QtQuick
 TextEdit {
     property string committedText: ""
     signal committedTextEdited(string value)
+    signal preparingInput()
     text: committedText
     textFormat: TextEdit.PlainText
     readOnly: true
@@ -23,6 +24,7 @@ TextEdit {
         })
     }
     function prepareInput() {
+        preparingInput()
         if (!activeFocus) forceActiveFocus()
         if (Window.window && !Window.window.active) Window.window.requestActivate()
     }

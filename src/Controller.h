@@ -17,6 +17,7 @@
 #include "SpeechOutput.h"
 #include "SystemKeyboard.h"
 #include "LocalScratchpadInput.h"
+#include "ConversationFocus.h"
 class Controller:public QObject{
  Q_OBJECT
  Q_PROPERTY(QVariantList speechProfiles READ getSpeechProfiles NOTIFY speechProfilesChanged)
@@ -320,6 +321,8 @@ public:
  Q_INVOKABLE bool setScratchpadText(const QString &text);
  bool localImeEnabled()const{return localIme;}
  Q_INVOKABLE void attachScratchpad(QObject *editor);
+ Q_INVOKABLE void captureConversationFocus(QObject *window);
+ Q_INVOKABLE void restoreConversationFocus(QObject *window);
  Q_INVOKABLE void attachScratchpadInputEngine(QObject *engine);
  bool localImeActive()const{return systemKeyboard()&&scratchpadEditable()&&desktopActive&&!paused&&!sensitiveInput&&localInput.attached()&&localInput.inputEngine();}
  QStringList localImeLocales()const{return localInput.availableLocales();}
@@ -362,6 +365,7 @@ private:
  bool scratchpadRefreshPending=false;
  SystemKeyboard systemLayout;
  LocalScratchpadInput localInput;
+ ConversationFocus conversationFocus;
  bool localIme=false;
  bool systemCaps=false;
  QVariantList keyboardLabelValues;

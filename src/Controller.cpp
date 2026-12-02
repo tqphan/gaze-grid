@@ -1100,6 +1100,8 @@ void Controller::openLayout(QString name,bool backReturnsHere){
   compiled["keys"]=keys;
  }
  const bool textOnly=compiled["simulatekeystrokes"].toString().compare("false",Qt::CaseInsensitive)==0;
+ // Save focus before changing the native window's focus flags.
+ if(textOnly&&!runner.textOnly&&!nativeMode&&desktopActive)conversationFocus.capture();
  const bool preserve=preserveTogglesBetweenLayouts&&!textOnly&&!runner.textOnly;
  localInput.cancelComposition();runner.cancel(textOnly==runner.textOnly,preserve);endButtonHold();gameController.reset(preserve);activeJoystick=-1;runner.textOnly=textOnly;runner.capsLock=false;pointer.cancel();dwell.reset();
  if(backReturnsHere&&!layoutName.isEmpty()&&layoutName!=name){backStack<<layoutName;if(backStack.size()>64)backStack.removeFirst();}
@@ -1317,6 +1319,12 @@ bool Controller::setScratchpadText(const QString &text){
  scratchpad=text;pendingCompletionText.clear();completionSpaceContext.clear();
  if(completion&&text.endsWith(' '))completionSpaceContext=text;
  updateSuggestions();return true;
+}
+void Controller::captureConversationFocus(QObject *window){
+ if(qobject_cast<QWindow*>(window)&&scratchpadEditable()&&desktopActive)conversationFocus.capture();
+}
+void Controller::restoreConversationFocus(QObject *window){
+ if(auto keyboard=qobject_cast<QWindow*>(window))conversationFocus.restore(quintptr(keyboard->winId()));
 }
 void Controller::attachScratchpad(QObject *editor){
  if(!editor||!editor->property("committedText").isValid())return;

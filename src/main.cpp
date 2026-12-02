@@ -644,7 +644,7 @@ int main(int argc,char **argv){
  QObject::connect(&app,&QGuiApplication::screenAdded,&app,[&](QScreen *screen){watchScreen(screen);displayChanged();});
  QObject::connect(&app,&QGuiApplication::screenRemoved,&app,displayChanged);
  QObject::connect(&app,&QGuiApplication::primaryScreenChanged,&app,displayChanged);
- applyGeometry();restoreSettingsPlacement();window->show();
+ applyGeometry();restoreSettingsPlacement();controller.captureConversationFocus(window);window->show();
  if(settingsPlacementCheck){
   settings->showNormal();
   QTimer::singleShot(350,&app,[&]{

@@ -12,6 +12,8 @@ Window {
  // Keep the native surface translucent for its entire lifetime.
  color:"transparent"
  flags: Qt.FramelessWindowHint | (controller.scratchpadEditable?0:Qt.WindowDoesNotAcceptFocus) | Qt.WindowStaysOnTopHint
+ readonly property bool conversationOpen:visible&&controller.scratchpadEditable
+ onConversationOpenChanged:if(!conversationOpen)controller.restoreConversationFocus(root)
  property string hovered: ""
  property bool canvasDragging:false
  Loader {
@@ -359,6 +361,7 @@ Window {
       committedText:controller.scratchpad;color:key.foreground
       readOnly:!controller.scratchpadEditable||controller.paused||!controller.desktopActive
       onCommittedTextEdited:value=>controller.setScratchpadText(value)
+      onPreparingInput:controller.captureConversationFocus(root)
       font.pixelSize:24*controller.scratchpadTextScale/100;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter
      }
     }
