@@ -114,6 +114,7 @@ class Controller:public QObject{
  Q_PROPERTY(QString localImeLocale READ localImeLocale WRITE setLocalImeLocale NOTIFY changed)
  Q_PROPERTY(QStringList displaySuggestions READ displaySuggestions NOTIFY changed)
  Q_PROPERTY(QStringList formattedSuggestions READ formattedSuggestions NOTIFY changed)
+ Q_PROPERTY(bool releaseHeldKeysForPredictions MEMBER releaseHeldKeysForPredictions NOTIFY changed)
  Q_PROPERTY(bool underlineTypedText MEMBER underlineTypedText NOTIFY changed)
  Q_PROPERTY(QString suggestionPrefix READ suggestionPrefix NOTIFY changed)
  Q_PROPERTY(QStringList suggestions MEMBER suggestions NOTIFY changed)
@@ -514,6 +515,7 @@ private:
  int suggestionOffset=0;
  QString typedWordMode="fallback";
  bool bestEffortPredictionOnlyValue=true;
+ bool releaseHeldKeysForPredictions=false;
  bool underlineTypedText=false;
  QString predictionUnicodeModeValue="nonAscii";
  QString predictionLanguageValue="eng";

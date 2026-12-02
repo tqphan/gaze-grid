@@ -31,6 +31,8 @@ public:
     std::function<QString(QString)> physicalKeyText; // Best-effort prediction context.
     bool capsLock=false;
     bool start(const QVariantList &commands);
+    // The callback may complete synchronously or start an asynchronous action.
+    bool completeWithReleasedKeys(const std::function<bool()> &complete);
     void cancel(bool preserveModifiers=false,bool preserveToggles=false);
     void suspend();
     void resume(bool success);
@@ -64,6 +66,9 @@ private:
     bool shortcutHeld()const;
     bool cycleModifier(const QString &name);
     void fail(QString message);
+    bool restoreCompletionKeys();
+    QSet<QString> completionKeys;
+    bool completionActive=false;
     QVariantList queue;
     int index=0;
     bool running=false,waiting=false;

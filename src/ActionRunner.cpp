@@ -69,7 +69,42 @@ bool ActionRunner::start(const QVariantList &commands){
     }
     queue=commands;index=0;waiting=false;running=true;emit stateChanged();timer.start(0);return true;
 }
+bool ActionRunner::completeWithReleasedKeys(const std::function<bool()> &complete){
+    if(running||completionActive)return false;
+    if(held.isEmpty())return complete();
+    auto restore=held-latched;
+    // Re-pressing Caps Lock would toggle the OS lock state a second time.
+    restore.remove("CAPITAL");
+    auto keys=held.values();
+    // Release ordinary keys before their modifiers; restore in reverse order.
+    std::stable_sort(keys.begin(),keys.end(),[](const QString &a,const QString &b){return !modifierKeys.contains(a)&&modifierKeys.contains(b);});
+    completionActive=true;
+    for(const auto &name:keys){
+        if(!key(name,false)){fail("Could not release held keys for prediction");return false;}
+        if(!completionActive)return false;
+    }
+    toggledKeys.remove("CAPITAL");shiftedToggles.remove("CAPITAL");
+    completionKeys=restore;
+    const bool accepted=complete();
+    if(!completionActive)return false;
+    if(!accepted){cancel();return false;}
+    return running||restoreCompletionKeys();
+}
+bool ActionRunner::restoreCompletionKeys(){
+    if(!completionActive)return true;
+    auto keys=completionKeys.values();completionKeys.clear();
+    std::stable_sort(keys.begin(),keys.end(),[](const QString &a,const QString &b){return modifierKeys.contains(a)&&!modifierKeys.contains(b);});
+    for(const auto &name:keys){
+        if(!key(name,true,true)){fail("Could not restore held keys after prediction");return false;}
+        if(!completionActive)return false;
+    }
+    completionActive=false;
+    return true;
+}
 void ActionRunner::cancel(bool preserveModifiers,bool preserveToggles){
+    if(completionActive)preserveModifiers=preserveToggles=false;
+    completionActive=false;
+    completionKeys.clear();
     endDwellHold();
     if(!preserveToggles)releaseToggledKeys();
     timer.stop();running=false;waiting=false;queue.clear();index=0;
@@ -103,6 +138,7 @@ void ActionRunner::step(){
     if(!running)return;
     if(index>=queue.size()){
         const auto copy=transient;for(auto k:copy)if(!key(k,false)){fail("Could not release key");return;}
+        if(!restoreCompletionKeys())return;
         running=false;queue.clear();emit stateChanged();emit finished();return;
     }
     auto command=queue[index].toMap();
@@ -234,19 +270,19 @@ void ActionRunner::endDwellHold(const QString &owner){
     if(dwellHolds.isEmpty())return;
     if(owner.isEmpty()){
         QSet<QString> names;for(const auto &hold:dwellHolds)names.insert(hold.first);
-        dwellHolds.clear();for(const auto &name:names)key(name,false);
+        dwellHolds.clear();for(const auto &name:names){completionKeys.remove(name);key(name,false);}
     }else if(dwellHolds.contains(owner)){
         const auto hold=dwellHolds.take(owner);
         bool stillHeld=false;
         for(const auto &other:dwellHolds)if(other.first==hold.first)stillHeld=true;
-        if(!stillHeld)key(hold.first,false);
+        if(!stillHeld){completionKeys.remove(hold.first);key(hold.first,false);}
     }else return;
     if(dwellHolds.isEmpty()){
         const auto copy=latched;
         for(const auto &modifier:copy)key(modifier,false);
     }
     bool needsShift=false;for(const auto &hold:dwellHolds)needsShift=needsShift||hold.second;
-    if(dwellShift&&!needsShift){dwellShift=false;key("LSHIFT",false);}
+    if(dwellShift&&!needsShift){dwellShift=false;completionKeys.remove("LSHIFT");key("LSHIFT",false);}
 }
 
 bool ActionRunner::toggleDwellKey(const QVariantList &commands){

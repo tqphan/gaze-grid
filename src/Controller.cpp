@@ -119,6 +119,7 @@ Controller::Controller(bool signIn,const QJsonObject &signInProfile,TobiiInput *
  typedWordMode=profile.values["typedWordSuggestionMode"].toString("fallback");
  predictionModeValue=profile.values["predictionMode"].toString("context");
  bestEffortPredictionOnlyValue=profile.values["bestEffortPredictionOnly"].toBool(true);
+ releaseHeldKeysForPredictions=profile.values["releaseHeldKeysForPredictions"].toBool(false);
  underlineTypedText=profile.values["underlineTypedText"].toBool(false);
  predictionUnicodeModeValue=profile.values["predictionUnicodeMode"].toString("nonAscii");
  nextWordEnabled=profile.values["predictNextWord"].toBool(true);
@@ -508,6 +509,7 @@ bool Controller::savePreferences(){
  values["localImeLocale"]=wantedImeLocale;
  values["predictionLanguage"]=predictionLanguageValue;
  values["bestEffortPredictionOnly"]=bestEffortPredictionOnlyValue;
+ values["releaseHeldKeysForPredictions"]=releaseHeldKeysForPredictions;
  values["underlineTypedText"]=underlineTypedText;
  values["predictionUnicodeMode"]=predictionUnicodeModeValue;
  values["groupDwellTimes"]=QJsonObject::fromVariantMap(groupDwellValues);
@@ -552,6 +554,7 @@ void Controller::resetPreferences(){
  groupDwellValues.clear();
  setPredictionLanguage("eng");
  setBestEffortPredictionOnly(true);
+ releaseHeldKeysForPredictions=false;
  underlineTypedText=false;
  predictionUnicodeModeValue="nonAscii";
  dwellMs=values["dwellMs"].toInt();literal=false;learning=false;predictionModeValue="context";typedWordMode="fallback";nextWordEnabled=true;completionSpaceEnabled=true;sentenceStartersEnabled=true;backStack.clear();
@@ -1010,45 +1013,58 @@ void Controller::activate(QString key){
    target=target.section(':',1);
   }
   bool valid=false;int i=target.toInt(&valid);if(!valid||i<0||i>=suggestions.size()||suggestions[i].trimmed().isEmpty()||(!runner.textOnly&&!ready()))return;
-  if(!runner.heldKeys().isEmpty()){actionStatus="Release held keys before accepting a suggestion";emit changed();return;}
+  if(!releaseHeldKeysForPredictions&&!runner.heldKeys().isEmpty()){actionStatus="Release held keys before accepting a suggestion";emit changed();return;}
   if(showingImeCandidates())return;
   if(!hasScratchpad()&&desktopContextProvider){
    const auto current=predictionDesktopContext(desktopContextProvider());
    if(current.readFailed)return;
    if(current!=externalContext){updateDesktopTextContext(current);return;}
   }
+  if(runner.busy())return;
   const auto word=suggestions[i];
-  if(!hasScratchpad()&&desktopCompletionProvider&&externalContext.available){
-   if(runner.busy())return;
-   const auto expected=externalContext;
-   const auto edit=PredictionLanguage::edit(expected.before,expected.after,word,predictionLanguageValue,completionSpaceEnabled);
-   const bool accepted=edit.valid&&desktopCompletionProvider(expected,word,predictionLanguageValue,completionSpaceEnabled);
-   if(accepted&&learning&&!externalContext.privateField&&!WordPrediction::characterLanguage(predictionLanguageValue))
-    for(const auto &token:PredictionLanguage::tokens(word,predictionLanguageValue))frequencies[token]=qMin(1000000,frequencies.value(token)+1);
-   if(desktopContextProvider)updateDesktopTextContext(desktopContextProvider());
-   if(accepted&&edit.text.endsWith(' ')&&PredictionLanguage::atLineEnd(expected.after.mid(edit.removeAfter)))
-    completionSpaceContext=expected.before.left(expected.before.size()-edit.removeBefore)+edit.text;
-   return;
-  }
-  if(scratchpadEditable()&&localInput.attached()){
-   QString document;int cursor=0;
-   if(!localInput.predictionContext(document,cursor))return;
-   if(runner.busy())return;
-   if(!localInput.complete(word,predictionLanguageValue,completionSpaceEnabled,document,cursor))actionStatus=localInput.error();
-   else if(cursor==document.size()&&localInput.atEnd()&&scratchpad.endsWith(' '))completionSpaceContext=scratchpad;
-   updateSuggestions();return;
-  }
-  const auto edit=PredictionLanguage::edit(predictionText(),!hasScratchpad()&&externalContext.available?externalContext.after:QString(),word,predictionLanguageValue,completionSpaceEnabled);
-  if(!edit.valid)return;
-  const auto recase=predictionText().right(edit.removeBefore);
-  int removePrefix=0,removeSuffix=0;QTextBoundaryFinder boundaries(QTextBoundaryFinder::Grapheme,recase);
-  while(boundaries.toNextBoundary()>0)++removePrefix;
-  QTextBoundaryFinder suffixBoundaries(QTextBoundaryFinder::Grapheme,externalContext.after.left(edit.removeAfter));
-  while(suffixBoundaries.toNextBoundary()>0)++removeSuffix;
-  const auto text=edit.text;const bool space=text.endsWith(' ');
-  if(text.isEmpty())return;
-  auto completion=command("Text",text);completion["literalCompletion"]=!nativeMode;completion["alwaysUnicode"]=predictionUnicodeModeValue=="always";completion["removePrefix"]=removePrefix;completion["removeSuffix"]=removeSuffix;
-  if(runner.start({completion}))pendingCompletionText=space?QString(removePrefix,'\b')+text:QString();
+  const auto accept=[&]() -> bool {
+   if(!hasScratchpad()&&desktopContextProvider){
+    const auto current=predictionDesktopContext(desktopContextProvider());
+    if(current.readFailed)return false;
+    if(current!=externalContext){updateDesktopTextContext(current);return false;}
+   }
+   if(!hasScratchpad()&&desktopCompletionProvider&&externalContext.available){
+    if(runner.busy())return false;
+    const auto expected=externalContext;
+    const auto edit=PredictionLanguage::edit(expected.before,expected.after,word,predictionLanguageValue,completionSpaceEnabled);
+    const bool accepted=edit.valid&&desktopCompletionProvider(expected,word,predictionLanguageValue,completionSpaceEnabled);
+    if(accepted&&learning&&!externalContext.privateField&&!WordPrediction::characterLanguage(predictionLanguageValue))
+     for(const auto &token:PredictionLanguage::tokens(word,predictionLanguageValue))frequencies[token]=qMin(1000000,frequencies.value(token)+1);
+    if(desktopContextProvider)updateDesktopTextContext(desktopContextProvider());
+    if(accepted&&edit.text.endsWith(' ')&&PredictionLanguage::atLineEnd(expected.after.mid(edit.removeAfter)))
+     completionSpaceContext=expected.before.left(expected.before.size()-edit.removeBefore)+edit.text;
+    return accepted;
+   }
+   if(scratchpadEditable()&&localInput.attached()){
+    QString document;int cursor=0;
+    if(!localInput.predictionContext(document,cursor))return false;
+    if(runner.busy())return false;
+    const bool accepted=localInput.complete(word,predictionLanguageValue,completionSpaceEnabled,document,cursor);
+    if(!accepted)actionStatus=localInput.error();
+    else if(cursor==document.size()&&localInput.atEnd()&&scratchpad.endsWith(' '))completionSpaceContext=scratchpad;
+    updateSuggestions();return accepted;
+   }
+   const auto edit=PredictionLanguage::edit(predictionText(),!hasScratchpad()&&externalContext.available?externalContext.after:QString(),word,predictionLanguageValue,completionSpaceEnabled);
+   if(!edit.valid)return false;
+   const auto recase=predictionText().right(edit.removeBefore);
+   int removePrefix=0,removeSuffix=0;QTextBoundaryFinder boundaries(QTextBoundaryFinder::Grapheme,recase);
+   while(boundaries.toNextBoundary()>0)++removePrefix;
+   QTextBoundaryFinder suffixBoundaries(QTextBoundaryFinder::Grapheme,externalContext.after.left(edit.removeAfter));
+   while(suffixBoundaries.toNextBoundary()>0)++removeSuffix;
+   const auto text=edit.text;const bool space=text.endsWith(' ');
+   if(text.isEmpty())return false;
+   auto completion=command("Text",text);completion["literalCompletion"]=!nativeMode;completion["alwaysUnicode"]=predictionUnicodeModeValue=="always";completion["removePrefix"]=removePrefix;completion["removeSuffix"]=removeSuffix;
+   const bool accepted=runner.start({completion});
+   if(accepted)pendingCompletionText=space?QString(removePrefix,'\b')+text:QString();
+   return accepted;
+  };
+  if(releaseHeldKeysForPredictions)runner.completeWithReleasedKeys(accept);
+  else accept();
   return;
  }
  if(!key.startsWith("key:"))return;

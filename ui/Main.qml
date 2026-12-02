@@ -1080,6 +1080,7 @@ Window {
        }
        SettingsCheckBox {objectName:"underlineTypedTextCheckBox";text:"Underline best-effort prediction typed text";enabled:controller.predictionMode!=="off";checked:controller.underlineTypedText;onToggled:controller.underlineTypedText=checked}
        SettingsCheckBox {objectName:"suggestSentenceStartersToggle";text:"Suggest sentence starters when text is empty";enabled:controller.predictionMode!=="off";checked:controller.suggestSentenceStarters;onToggled:controller.suggestSentenceStarters=checked}
+       SettingsCheckBox {objectName:"releaseHeldKeysForPredictionsToggle";text:"Release held keys for predictions";enabled:controller.predictionMode!=="off";checked:controller.releaseHeldKeysForPredictions;onToggled:controller.releaseHeldKeysForPredictions=checked}
        SettingsCheckBox {objectName:"addSpaceAfterCompletionToggle";text:"Add a space after word completion";enabled:controller.predictionMode!=="off";checked:controller.addSpaceAfterCompletion;onToggled:controller.addSpaceAfterCompletion=checked}
        SettingsCheckBox {text:"Remove completion space before punctuation";enabled:controller.predictionMode!=="off"&&controller.addSpaceAfterCompletion;checked:controller.removeCompletionSpaceBeforePunctuation;onToggled:controller.removeCompletionSpaceBeforePunctuation=checked}
        SettingsCheckBox {objectName:"predictNextWordToggle";text:"Suggest the next word after a space";enabled:controller.predictionMode!=="off";checked:controller.predictNextWord;onToggled:controller.predictNextWord=checked}

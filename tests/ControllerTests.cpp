@@ -300,6 +300,61 @@ private slots:
   auto values=ProfileStore::defaults();values.remove("underlineTypedText");QVERIFY(ProfileStore::valid(values));
   values["underlineTypedText"]="true";QVERIFY(!ProfileStore::valid(values));
  }
+ void releaseHeldKeysForPredictionsPersists(){
+  Controller c;c.resetPreferences();QVERIFY(!c.property("releaseHeldKeysForPredictions").toBool());
+  c.setProperty("releaseHeldKeysForPredictions",true);QVERIFY(c.savePreferences());
+  {Controller restored;QVERIFY(restored.property("releaseHeldKeysForPredictions").toBool());}
+  c.resetPreferences();QVERIFY(!c.property("releaseHeldKeysForPredictions").toBool());QVERIFY(c.savePreferences());
+  auto values=ProfileStore::defaults();values.remove("releaseHeldKeysForPredictions");QVERIFY(ProfileStore::valid(values));
+  values["releaseHeldKeysForPredictions"]="true";QVERIFY(!ProfileStore::valid(values));
+ }
+ void predictionsWithHeldKeysRespectSetting(){
+  for(bool enabled:{false,true})for(const QString name:{"LSHIFT","LCONTROL","A","LEFT","BACK"}){
+   Controller c;c.resetPreferences();c.openLayout("keyboard-conversation-bottom",false);c.setProperty("paused",false);
+   c.setProperty("releaseHeldKeysForPredictions",enabled);
+   QVERIFY(c.setScratchpadText("thank y"));
+   QVERIFY(c.executeCommands({QVariantMap{{"tag","KeyToggle"},{"text",name}}}));QTRY_VERIFY(!c.executingCommands());
+   c.clickCommand(c.suggestionPrefix()+"0");QTRY_VERIFY(!c.executingCommands());
+   QCOMPARE(c.property("scratchpad").toString(),enabled?QString("thank you "):QString("thank y"));
+   if(name=="LSHIFT"||name=="LCONTROL")QCOMPARE(c.modifierStates()[name].toString(),QString("locked"));
+   c.togglePause();
+  }
+ }
+ void nativePredictionsReleaseKeysAndRejectStaleTargets(){
+  for(bool stale:{false,true}){
+   Controller c;c.resetPreferences();c.setBestEffortPredictionOnly(false);c.setProperty("paused",false);
+   c.setProperty("releaseHeldKeysForPredictions",true);
+   int replacements=0;
+   c.configureInputMethod([](QString){return true;},[](QString,bool){return true;});
+   c.inputContextChanged(true,false);
+   // Use local key ownership without requiring desktop authorization in tests.
+   c.openLayout("keyboard-conversation-bottom",false);
+   QVERIFY(c.executeCommands({QVariantMap{{"tag","KeyToggle"},{"text","LCONTROL"}}}));QTRY_VERIFY(!c.executingCommands());
+   auto layout=c.property("layout").toMap();QVariantList keys;
+   for(const auto &key:layout["keys"].toList())if(key.toMap()["kind"]!="Scratchpad")keys<<key;
+   layout["keys"]=keys;c.setProperty("layout",layout);
+   DesktopTextContext context;context.supported=true;context.available=true;context.identity="field";context.before="thank y";
+   c.setDesktopContextProvider([&]{return context;});c.updateDesktopTextContext(context);
+   c.setDesktopCompletionProvider([&](const DesktopTextContext &,const QString &,const QString &,bool){
+    if(!c.heldKeys().isEmpty())return false;
+    ++replacements;return true;
+   });
+   const auto command=c.suggestionPrefix()+"0";
+   if(stale)context.identity="other-field";
+   c.clickCommand(command);QTRY_VERIFY(!c.executingCommands());
+   QCOMPARE(replacements,stale?0:1);QVERIFY(c.heldKeys().contains("LCONTROL"));
+   QCOMPARE(c.modifierStates()["LCONTROL"].toString(),QString("locked"));
+   c.togglePause();
+  }
+ }
+ void predictionConsumesLatchedModifierWhenEnabled(){
+  Controller c;c.resetPreferences();c.openLayout("keyboard-conversation-bottom",false);c.setProperty("paused",false);
+  c.setProperty("releaseHeldKeysForPredictions",true);QVERIFY(c.setScratchpadText("thank y"));
+  QVERIFY(c.executeCommands({QVariantMap{{"tag","Action"},{"text","LShift"}}}));QTRY_VERIFY(!c.executingCommands());
+  QCOMPARE(c.modifierStates()["LSHIFT"].toString(),QString("latched"));
+  c.clickCommand(c.suggestionPrefix()+"0");QTRY_VERIFY(!c.executingCommands());
+  QCOMPARE(c.property("scratchpad").toString(),QString("thank you "));QVERIFY(c.modifierStates().isEmpty());
+ }
  void predictionUnicodeModePersists(){
   Controller c;c.resetPreferences();QCOMPARE(c.predictionUnicodeMode(),QString("nonAscii"));
   c.setPredictionUnicodeMode("always");QVERIFY(c.savePreferences());
