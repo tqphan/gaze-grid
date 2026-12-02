@@ -162,6 +162,8 @@ add_test(NAME gaze-indicator-ui-tests COMMAND gaze-grid --gaze-indicator-ui-chec
 add_test(NAME gaze-startup-tests COMMAND gaze-grid --dwell-startup-check)
 add_test(NAME gaze-input-mode-ui-tests COMMAND gaze-grid --gaze-input-mode-ui-check)
 add_test(NAME gaze-minimize-tests COMMAND gaze-grid --dwell-minimize-check)
+add_test(NAME edge-strip-ui-tests COMMAND gaze-grid --edge-strip-ui-check)
+set_tests_properties(edge-strip-ui-tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;GAZE_GRID_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/gaze-test-config;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/gaze-test-config;XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/gaze-test-cache" TIMEOUT 20 RUN_SERIAL TRUE)
 add_test(NAME progressive-zoom-ui-tests COMMAND gaze-grid --progressive-zoom-ui-check)
 add_test(NAME target-dwell-ui-tests COMMAND gaze-grid --target-dwell-ui-check)
 add_test(NAME pointer-dwell-ui-tests COMMAND gaze-grid --pointer-dwell-ui-check)

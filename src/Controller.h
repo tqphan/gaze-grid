@@ -72,6 +72,11 @@ class Controller:public QObject{
  Q_PROPERTY(QString dwellIndicatorStyle MEMBER dwellIndicatorStyle NOTIFY changed)
  Q_PROPERTY(int dwellMs MEMBER dwellMs NOTIFY changed)
  Q_PROPERTY(QVariantMap groupDwellTimes READ groupDwellTimes NOTIFY changed)
+ Q_PROPERTY(bool minimized READ minimized NOTIFY layoutChanged)
+ Q_PROPERTY(QString restoreControl MEMBER restoreControl NOTIFY geometryPreferencesChanged)
+ Q_PROPERTY(int stripThickness MEMBER stripThickness NOTIFY geometryPreferencesChanged)
+ Q_PROPERTY(int restoreDwellArea MEMBER restoreDwellArea NOTIFY geometryPreferencesChanged)
+ Q_PROPERTY(int restoreDwellMs MEMBER restoreDwellMs NOTIFY geometryPreferencesChanged)
  Q_PROPERTY(int restoreCorner READ restoreCorner WRITE setRestoreCorner NOTIFY geometryPreferencesChanged)
  Q_PROPERTY(int restoreOpacity MEMBER restoreOpacity NOTIFY changed)
  Q_PROPERTY(int restoreWidth READ restoreWidth WRITE setRestoreWidth NOTIFY geometryPreferencesChanged)
@@ -212,6 +217,7 @@ public:
  void setKeyboardHorizontalOffset(int value);
  int keyboardVerticalOffset()const{return keyboardVerticalOffsetValue;}
  void setKeyboardVerticalOffset(int value);
+ bool minimized()const{return minimizedValue;}
  int restoreCorner()const{return recoveryCorner;}
  int restoreWidth()const{return recoveryWidth;}
  int restoreHeight()const{return recoveryHeight;}
@@ -485,6 +491,9 @@ private:
  int keyboardWidthScaleValue=100;
  int keyboardHorizontalOffsetValue=0;
  int keyboardVerticalOffsetValue=0;
+ bool minimizedValue=false;
+ QString restoreControl="button";
+ int stripThickness=2,restoreDwellArea=24,restoreDwellMs=750;
  int restoreOpacity=100;
  int recoveryCorner=2,recoveryWidth=64,recoveryHeight=64;
  QString keyboardTheme="system";

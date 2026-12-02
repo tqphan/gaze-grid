@@ -1414,6 +1414,28 @@ private slots:
   {Controller c;QCOMPARE(c.property("gazeIndicatorSize").toInt(),42);QCOMPARE(c.property("gazeIndicatorOpacity").toInt(),65);QCOMPARE(c.property("gazeIndicatorColor").toString(),QString("#ff1234"));QVERIFY(c.property("gazeIndicatorMorph").toBool());c.resetPreferences();QCOMPARE(c.property("gazeIndicatorSize").toInt(),18);QCOMPARE(c.property("gazeIndicatorOpacity").toInt(),100);QCOMPARE(c.property("gazeIndicatorColor").toString(),QString("#00bfff"));QVERIFY(!c.property("gazeIndicatorMorph").toBool());}
  }
 
+ void minimizedStateRestoresLayoutAndGeometry(){
+  Controller c;c.openLayout("main-14x1-top",false);c.setKeyboardScale(120);c.setKeyboardHorizontalOffset(15);
+  c.openLayout("minimized-off-screen-top",false);QVERIFY(c.minimized());
+  QCOMPARE(c.property("layout").toMap()["verticaloffset"].toString(),QString("0"));
+  c.openLayout("minimized-off-screen-top",true); // Repeated minimize must not overwrite the return layout.
+  c.clickCommand("key:0");QTRY_VERIFY(!c.minimized());
+  QCOMPARE(c.property("layoutName").toString(),QString("main-14x1-top"));
+  QCOMPARE(c.keyboardScale(),120);QCOMPARE(c.keyboardHorizontalOffset(),15);
+ }
+ void stripPreferencesPersistAndValidate(){
+  {Controller c;c.setProperty("restoreControl","strip");c.setProperty("stripThickness",3);c.setProperty("restoreDwellArea",40);c.setProperty("restoreDwellMs",1000);QVERIFY(c.savePreferences());}
+  {Controller c;QCOMPARE(c.property("restoreControl").toString(),QString("strip"));QCOMPARE(c.property("stripThickness").toInt(),3);QCOMPARE(c.property("restoreDwellArea").toInt(),40);QCOMPARE(c.property("restoreDwellMs").toInt(),1000);
+   c.resetPreferences();QCOMPARE(c.property("restoreControl").toString(),QString("button"));QCOMPARE(c.property("stripThickness").toInt(),2);QCOMPARE(c.property("restoreDwellArea").toInt(),24);QCOMPARE(c.property("restoreDwellMs").toInt(),750);}
+  auto values=ProfileStore::defaults();
+  for(const auto &key:{"restoreControl","stripThickness","restoreDwellArea","restoreDwellMs"}){
+   auto invalid=values;invalid[key]="invalid";QVERIFY(!ProfileStore::valid(invalid));
+   values.remove(key);QVERIFY(ProfileStore::valid(values));
+  }
+  for(const auto &entry:QList<QPair<QString,int>>{{"stripThickness",0},{"stripThickness",17},{"restoreDwellArea",-1},{"restoreDwellArea",129},{"restoreDwellMs",249},{"restoreDwellMs",2501}}){
+   auto invalid=values;invalid[entry.first]=entry.second;QVERIFY(!ProfileStore::valid(invalid));
+  }
+ }
  void restoreDimensionsPersistAndMigrate(){
   {Controller c;c.setRestoreCorner(1);c.setRestoreWidth(96);c.setRestoreHeight(48);QVERIFY(c.savePreferences());}
   {Controller c;QCOMPARE(c.restoreCorner(),1);QCOMPARE(c.restoreWidth(),96);QCOMPARE(c.restoreHeight(),48);
@@ -1683,7 +1705,7 @@ private slots:
   QCOMPARE(output,QString("publicprivate"));QVERIFY(controller.property("scratchpad").toString().isEmpty());QVERIFY(controller.property("suggestions").toStringList().isEmpty());
   controller.inputContextChanged(false,true);QVERIFY(!controller.ready());
  }
- void nativePanelSwitchesTopAndBottomButRejectsOffsets(){
+ void nativePanelSwitchesTopBottomAndMinimizes(){
   Controller controller;controller.configureInputMethod([](QString){return true;},[](QString,bool){return true;});
   controller.openLayout("main-14x1-bottom",false);
   QVERIFY(controller.property("layout").toMap()["keys"].toList().front().toMap()["unavailableReason"].toString().isEmpty());
@@ -1694,8 +1716,9 @@ private slots:
   controller.openLayout("keyboard-alphabet-14x4-top",false);
   QCOMPARE(controller.property("layoutName").toString(),QString("keyboard-alphabet-14x4-top"));
   controller.openLayout("minimized-off-screen-top",false);
+  QVERIFY(controller.minimized());
+  controller.clickCommand("key:0");QTRY_VERIFY(!controller.minimized());
   QCOMPARE(controller.property("layoutName").toString(),QString("keyboard-alphabet-14x4-top"));
-  QVERIFY(controller.property("actionStatus").toString().contains("standalone mode"));
  }
  void corruptMappingsUseDefaultsAndPreserveSavedFile(){
   const auto path=appConfigDirectory();QVERIFY(QDir().mkpath(path));

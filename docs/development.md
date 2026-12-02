@@ -91,8 +91,8 @@ to the bottom restores the native input panel. Native text input stays connected
 through both transitions. Settings is a regular movable, resizable desktop window. Top mode
 covers application content instead of asking applications to resize, and remains
 visible outside text fields for gaze/pointer controls. Plasma's native panel
-visibility controls apply to bottom placement. Offset/minimized layouts still
-require standalone mode and are labeled unavailable in Plasma mode.
+visibility controls apply to bottom placement. Minimization uses an on-screen restore control in both native and standalone mode.
+Layouts with explicit offsets still require standalone mode.
 Pointer actions and held physical shortcuts still require desktop authorization.
 Real-session focus/recovery, GTK/browser/XWayland compatibility, and gaze
 acceptance remain outstanding. Selectable registration alone does not establish
@@ -105,3 +105,11 @@ For isolated Windows desktop acceptance, build the optional `windows-layout-acce
 `GAZE_GRID_TEST_LOCAL_IME=1` enables optional real-engine tests. They verify English key routing, Pinyin candidate commitment of `你好`, and Japanese Roman input producing `日本`, editing, cancellation and switching back to English. Languages omitted from a Qt engine build are explicitly skipped. The normal suite also tests candidate selection, stale-target rejection and locale persistence with deterministic engine doubles. A disposable `gazegrid-local-ime-check` Docker image can be built from `tools/local-ime.Dockerfile` using the existing `gazegrid-linux-check` base image; no host Qt installation or active desktop layout is modified.
 
 `local-ime-ui-tests` loads the production keyboard QML and drives its gaze hit-testing and dwell timer. It covers language selection, stationary-key dwell, candidate paging and commitment, pause/navigation cancellation, focus isolation, and error reporting when the module fails. The executable forces offscreen rendering, disables desktop/tracker output, and uses a temporary profile. With `GAZE_GRID_TEST_LOCAL_IME=1`, it additionally composes and selects `你好` and `日本` through the real engines and production suggestion row. Candidate refreshes preserve consumed letter/paging targets, while candidate generation tokens still invalidate stale selections. Composition is cancelled before a pause or layout change makes the editor read-only.
+
+Minimize settings offer a corner button or a thin edge strip. The strip stays at
+its keyboard's top or bottom edge and has independent thickness, gaze dwell area,
+and restore dwell settings. The dwell area extends inward and outward from the
+visible strip; beyond-edge activation requires valid tracker coordinates there.
+Gaze restoration is armed only after a valid look away from that area. Mouse
+clicks and mouse dwell use the visible strip. Legacy minimized layout links route
+to the built-in restore control; their XML offsets no longer position a window.

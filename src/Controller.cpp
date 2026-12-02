@@ -171,6 +171,10 @@ Controller::Controller(bool signIn,const QJsonObject &signInProfile,TobiiInput *
  targetProgressOpacity=profile.values.value("targetProgressOpacity").toInt(100);
  targetProgressColor=profile.values.value("targetProgressColor").toString("#00bfff");
  targetDwellRadius=profile.values.value("targetDwellRadius").toInt(40);
+ restoreControl=profile.values.value("restoreControl").toString("button");
+ stripThickness=profile.values.value("stripThickness").toInt(2);
+ restoreDwellArea=profile.values.value("restoreDwellArea").toInt(24);
+ restoreDwellMs=profile.values.value("restoreDwellMs").toInt(750);
  restoreOpacity=profile.values.value("restoreOpacity").toInt(100);
  recoveryCorner=profile.values["restoreCorner"].toInt(2);
  recoveryWidth=profile.values.value("restoreWidth").toInt(profile.values.value("restoreSize").toInt(64));
@@ -501,7 +505,7 @@ void Controller::refreshKeyboardLabels(){
 }
 bool Controller::savePreferences(){
  if(signInMode)return false;
- QJsonObject values{{"cacheKeyboards",cacheKeyboards()},{"transitionDurationMs",transitionDurationMs},{"keyboardTransition",keyboardTransition},{"clickDurationMs",clickDurationMs},{"clampScrollGaze",clampScrollGaze},{"cancelScrollOffscreen",cancelScrollOffscreen},{"showScrollZones",showScrollZones},{"scrollZoneOpacity",scrollZoneOpacity},{"scrollZoneColor",scrollZoneColor},{"keyCycleModes",QJsonArray::fromStringList(keyCycleModesValue)},{"magneticMouseRelative",magneticMouseRelative},{"magneticTargetAssist",magneticTargetAssist},{"targetAssistMode",targetAssistMode},{"targetAssistEdgeRange",targetAssistEdgeRange},{"targetAssistEdgeInset",targetAssistEdgeInset},{"targetAssistStrength",targetAssistStrength},{"targetAssistRange",targetAssistRange},{"targetAssistRetention",targetAssistRetention},{"scrollSpeed",scrollSpeed},{"scrollDeadzone",scrollDeadzone},{"scrollAxis",scrollAxis},{"gazeEnabled",gazeEnabled},{"repeatIntervalMs",repeatIntervalMs},{"preserveTogglesBetweenLayouts",preserveTogglesBetweenLayouts},{"cycleModifiersOnHover",cycleModifiersOnHover},{"hideKeyboardDuringMouseActions",hideKeyboardDuringMouseActions},{"hideKeyboardWhenTakingScreenshots",hideKeyboardWhenTakingScreenshots},{"gazeIndicatorSize",gazeIndicatorSize},{"gazeIndicatorOpacity",gazeIndicatorOpacity},{"gazeIndicatorColor",gazeIndicatorColor},{"gazeIndicatorMorph",gazeIndicatorMorph},{"version",1},{"dwellMs",dwellMs},{"latchStyle",latchStyle},{"lockStyle",lockStyle},{"dwellIndicatorStyle",dwellIndicatorStyle},{"literal",literal},{"learning",learning},{"typedWordSuggestionMode",typedWordMode},{"predictionMode",predictionModeValue},{"predictNextWord",nextWordEnabled},{"addSpaceAfterCompletion",completionSpaceEnabled},{"suggestSentenceStarters",sentenceStartersEnabled},{"startLayout",startupLayout},{"keyboardScale",scalePercent},{"keyboardWidthScale",keyboardWidthScaleValue},{"keyboardHorizontalOffset",keyboardHorizontalOffsetValue},{"keyboardVerticalOffset",keyboardVerticalOffsetValue},{"keyboardTheme",keyboardTheme},{"shortLabelScale",shortLabelScale},{"longLabelScale",longLabelScale},{"magnifierRefreshHz",magnifierRefreshHz},{"magnifierZoom",magnifierZoom},{"magnifierEnabled",magnifierEnabled},{"progressiveZoom",progressiveZoom},{"zoomDurationMs",zoomDurationMs},{"targetDwellEnabled",targetDwellEnabled},{"targetStartDwellMs",targetStartDwellMs},{"targetConfirmDwellMs",targetConfirmDwellMs},{"targetProgressStyle",targetProgressStyle},{"targetProgressSize",targetProgressSize},{"targetProgressThickness",targetProgressThickness},{"targetProgressOpacity",targetProgressOpacity},{"targetProgressColor",targetProgressColor},{"targetDwellRadius",targetDwellRadius},{"rememberDesktop",rememberDesktop},{"millMouseSpeed",millMouseSpeed},{"millMouseResponse",millMouseResponse},{"millMouseAdaptive",millMouseAdaptive},{"millMouseJitterRadius",millMouseJitterRadius},{"millMouseSnap",millMouseSnap},{"millMouseSnapDistance",millMouseSnapDistance},{"millMouseCursorFeedback",millMouseCursorFeedback},{"gazeFilterType",filterType},{"gazeFilterGain",filterGain},{"gazeSaccadeDistance",saccadeDistance},{"gazeSmoothingLevel",smoothingLevel},{"smoothWhenChangingGazeTarget",smoothTargetChanges},{"restoreCorner",recoveryCorner},{"restoreWidth",recoveryWidth},{"restoreHeight",recoveryHeight},{"restoreOpacity",restoreOpacity}};
+ QJsonObject values{{"cacheKeyboards",cacheKeyboards()},{"transitionDurationMs",transitionDurationMs},{"keyboardTransition",keyboardTransition},{"clickDurationMs",clickDurationMs},{"clampScrollGaze",clampScrollGaze},{"cancelScrollOffscreen",cancelScrollOffscreen},{"showScrollZones",showScrollZones},{"scrollZoneOpacity",scrollZoneOpacity},{"scrollZoneColor",scrollZoneColor},{"keyCycleModes",QJsonArray::fromStringList(keyCycleModesValue)},{"magneticMouseRelative",magneticMouseRelative},{"magneticTargetAssist",magneticTargetAssist},{"targetAssistMode",targetAssistMode},{"targetAssistEdgeRange",targetAssistEdgeRange},{"targetAssistEdgeInset",targetAssistEdgeInset},{"targetAssistStrength",targetAssistStrength},{"targetAssistRange",targetAssistRange},{"targetAssistRetention",targetAssistRetention},{"scrollSpeed",scrollSpeed},{"scrollDeadzone",scrollDeadzone},{"scrollAxis",scrollAxis},{"gazeEnabled",gazeEnabled},{"repeatIntervalMs",repeatIntervalMs},{"preserveTogglesBetweenLayouts",preserveTogglesBetweenLayouts},{"cycleModifiersOnHover",cycleModifiersOnHover},{"hideKeyboardDuringMouseActions",hideKeyboardDuringMouseActions},{"hideKeyboardWhenTakingScreenshots",hideKeyboardWhenTakingScreenshots},{"gazeIndicatorSize",gazeIndicatorSize},{"gazeIndicatorOpacity",gazeIndicatorOpacity},{"gazeIndicatorColor",gazeIndicatorColor},{"gazeIndicatorMorph",gazeIndicatorMorph},{"version",1},{"dwellMs",dwellMs},{"latchStyle",latchStyle},{"lockStyle",lockStyle},{"dwellIndicatorStyle",dwellIndicatorStyle},{"literal",literal},{"learning",learning},{"typedWordSuggestionMode",typedWordMode},{"predictionMode",predictionModeValue},{"predictNextWord",nextWordEnabled},{"addSpaceAfterCompletion",completionSpaceEnabled},{"suggestSentenceStarters",sentenceStartersEnabled},{"startLayout",startupLayout},{"keyboardScale",scalePercent},{"keyboardWidthScale",keyboardWidthScaleValue},{"keyboardHorizontalOffset",keyboardHorizontalOffsetValue},{"keyboardVerticalOffset",keyboardVerticalOffsetValue},{"keyboardTheme",keyboardTheme},{"shortLabelScale",shortLabelScale},{"longLabelScale",longLabelScale},{"magnifierRefreshHz",magnifierRefreshHz},{"magnifierZoom",magnifierZoom},{"magnifierEnabled",magnifierEnabled},{"progressiveZoom",progressiveZoom},{"zoomDurationMs",zoomDurationMs},{"targetDwellEnabled",targetDwellEnabled},{"targetStartDwellMs",targetStartDwellMs},{"targetConfirmDwellMs",targetConfirmDwellMs},{"targetProgressStyle",targetProgressStyle},{"targetProgressSize",targetProgressSize},{"targetProgressThickness",targetProgressThickness},{"targetProgressOpacity",targetProgressOpacity},{"targetProgressColor",targetProgressColor},{"targetDwellRadius",targetDwellRadius},{"rememberDesktop",rememberDesktop},{"millMouseSpeed",millMouseSpeed},{"millMouseResponse",millMouseResponse},{"millMouseAdaptive",millMouseAdaptive},{"millMouseJitterRadius",millMouseJitterRadius},{"millMouseSnap",millMouseSnap},{"millMouseSnapDistance",millMouseSnapDistance},{"millMouseCursorFeedback",millMouseCursorFeedback},{"gazeFilterType",filterType},{"gazeFilterGain",filterGain},{"gazeSaccadeDistance",saccadeDistance},{"gazeSmoothingLevel",smoothingLevel},{"smoothWhenChangingGazeTarget",smoothTargetChanges},{"restoreControl",restoreControl},{"stripThickness",stripThickness},{"restoreDwellArea",restoreDwellArea},{"restoreDwellMs",restoreDwellMs},{"restoreCorner",recoveryCorner},{"restoreWidth",recoveryWidth},{"restoreHeight",recoveryHeight},{"restoreOpacity",restoreOpacity}};
  values["keyboardGeometry"]=keyboardGeometry;
  values["keyMode"]=keyModeValue;
  values["buttonMode"]=buttonModeValue;
@@ -571,6 +575,7 @@ void Controller::resetPreferences(){
  scrollSpeed=100;scrollDeadzone=50;scrollAxis=0;clampScrollGaze=true;cancelScrollOffscreen=false;
  showScrollZones=false;scrollZoneOpacity=30;scrollZoneColor="#00bfff";
  gazeIndicatorSize=18;gazeIndicatorOpacity=100;gazeIndicatorColor="#00bfff";gazeIndicatorMorph=false;
+ restoreControl="button";stripThickness=2;restoreDwellArea=24;restoreDwellMs=750;
  setRestoreCorner(2);setRestoreWidth(64);setRestoreHeight(64);restoreOpacity=100;
  setKeyboardScale(100);setKeyboardWidthScale(100);setKeyboardHorizontalOffset(0);setKeyboardVerticalOffset(0);keyboardTheme="system";keyboardTransition="instant";transitionDurationMs=180;shortLabelScale=values["shortLabelScale"].toInt();longLabelScale=values["longLabelScale"].toInt();magnifierZoom=values["magnifierZoom"].toInt();setMagnifierRefreshHz(30);progressiveZoom=false;zoomDurationMs=1500;targetDwellEnabled=true;targetStartDwellMs=750;targetConfirmDwellMs=1000;targetDwellRadius=40;targetProgressStyle="ring";targetProgressSize=56;targetProgressThickness=5;targetProgressOpacity=100;targetProgressColor="#00bfff";rememberDesktop=false;
  setGazeFilterType(values["gazeFilterType"].toInt(0));
@@ -797,6 +802,7 @@ void Controller::setGroupDwellTime(QString group,int milliseconds){
  groupDwellValues[group]=milliseconds;dwell.reset();clearOverlap();emit changed();
 }
 int Controller::dwellDuration(QString target)const{
+ if(minimizedValue&&target=="key:0")return restoreDwellMs;
  if(target.startsWith("suggest:")||target.startsWith("ime:"))return groupDwellValues.value("Predictions",dwellMs).toInt();
  if(target.startsWith("key:")){
   bool ok=false;const int index=target.mid(4).toInt(&ok);const auto keys=layout["keys"].toList();
@@ -1091,11 +1097,23 @@ void Controller::activate(QString key){
 }
 void Controller::openLayout(QString name,bool backReturnsHere){
  if(name.endsWith(".xml"))name.chop(4);
- if(!layoutNames.contains(name)){actionStatus="Unknown keyboard: "+name;emit changed();return;}
+ const bool minimizing=name=="minimized-off-screen-top"||name=="minimized-off-screen-bottom";
+ if(minimizing&&minimizedValue)return;
+ if(!minimizing&&!layoutNames.contains(name)){actionStatus="Unknown keyboard: "+name;emit changed();return;}
  const auto sourcePath=QDir(keyboardPackDirectory()).filePath(name+".xml");
  QByteArray sourceBytes;
- auto compiled=KeyboardLayout::fromXml(KeyboardPack::load(sourcePath,&sourceBytes));
+ // Compatibility names select a built-in restore surface, independent of XML offsets.
+ const QVariantMap restoreKey{{"kind","DynamicKey"},{"col",0},{"row",0},{"width",1},{"height",1},
+  {"label",""},{"symbol",""},{"style",QVariantMap{}},
+  {"commands",QVariantList{command("Action","BackFromKeyboard")}}};
+ auto compiled=minimizing?QVariantMap{{"cols",1},{"rows",1},{"layoutMode","grid"},
+  {"position",name.endsWith("-top")?"Top":"Bottom"},{"keys",QVariantList{restoreKey}}}
+  :KeyboardLayout::fromXml(KeyboardPack::load(sourcePath,&sourceBytes));
  if(compiled.contains("error")){actionStatus=compiled["error"].toString();emit changed();return;}
+ if(minimizing){
+  compiled["verticaloffset"]="0";compiled["horizontaloffset"]="0";
+  compiled["width"]="100%";compiled["height"]="10%";
+ }
  if(nativeMode){
   const auto reason=panelPlacementReason(compiled);
   if(!reason.isEmpty()){actionStatus=reason;emit changed();return;}
@@ -1105,6 +1123,7 @@ void Controller::openLayout(QString name,bool backReturnsHere){
    for(const auto &entry:key["commands"].toList()){
     const auto command=entry.toMap();if(command["tag"]!="ChangeKeyboard")continue;
     auto destination=command["text"].toString().trimmed();if(destination.endsWith(".xml"))destination.chop(4);
+    if(destination=="minimized-off-screen-top"||destination=="minimized-off-screen-bottom")continue;
     if(!layoutNames.contains(destination))continue;
     const auto target=KeyboardLayout::fromXml(KeyboardPack::load(QDir(keyboardPackDirectory()).filePath(destination+".xml")));
     if(target.contains("error"))continue;
@@ -1120,14 +1139,14 @@ void Controller::openLayout(QString name,bool backReturnsHere){
  if(textOnly&&!runner.textOnly&&!nativeMode&&desktopActive)conversationFocus.capture();
  const bool preserve=preserveTogglesBetweenLayouts&&!textOnly&&!runner.textOnly;
  localInput.cancelComposition();runner.cancel(textOnly==runner.textOnly,preserve);endButtonHold();gameController.reset(preserve);activeJoystick=-1;runner.textOnly=textOnly;runner.capsLock=false;pointer.cancel();dwell.reset();
- if(backReturnsHere&&!layoutName.isEmpty()&&layoutName!=name){backStack<<layoutName;if(backStack.size()>64)backStack.removeFirst();}
+ if((backReturnsHere||minimizing)&&!layoutName.isEmpty()&&layoutName!=name){backStack<<layoutName;if(backStack.size()>64)backStack.removeFirst();}
  canvasSourcePath=sourcePath;canvasSource=sourceBytes;
  saveCanvasChanges=!signInMode&&compiled["persistkeygeometry"].toString().compare("true",Qt::CaseInsensitive)==0;canvasSaveStatus.clear();
  // Toolbars and other hidden layouts must not replace the startup keyboard.
  // The built-in default is allowed even though its XML hides it from the menu.
  if(menuLayoutNames.contains(name)||name==ProfileStore::defaults()["startLayout"].toString())startupLayout=name;
  layoutTransitionDirection=backReturnsHere?1:-1;
- resetCanvasPlacement();canvasEditMode.clear();sizeMoveMode=false;layout=compiled;layoutName=name;
+ resetCanvasPlacement();canvasEditMode.clear();sizeMoveMode=false;minimizedValue=minimizing;layout=compiled;layoutName=name;
  const auto geometry=keyboardGeometry.value(name).toObject();
  scalePercent=geometry["keyboardScale"].toInt(100);
  keyboardWidthScaleValue=geometry["keyboardWidthScale"].toInt(100);

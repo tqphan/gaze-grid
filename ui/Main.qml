@@ -72,12 +72,19 @@ Window {
  }
  property bool gazeEnabled: controller.gazeEnabled
  property bool gazeCheck: false
- readonly property bool restoreButtonEnabled:Qt.platform.os === "linux"
- property bool minimizedRecovery:restoreButtonEnabled&&controller.layoutName.startsWith("minimized-off-screen-")
+ readonly property bool minimizedRecovery:controller.minimized
+ readonly property bool edgeStrip:minimizedRecovery&&controller.restoreControl==="strip"
+ property bool restoreArmed:false
+ function inRestoreArea(px,py) {
+  const depth=controller.restoreDwellArea
+  return px>=0&&px<root.width&&py>=-depth&&py<root.height+depth
+ }
+ onEdgeStripChanged:restoreArmed=false
  property bool trackerConnected:controller.trackerConnected
  property bool desktopActive:controller.desktopActive
  onDesktopActiveChanged:{
   if(!desktopActive){
+   root.restoreArmed=false
    root.hovered="";root.progress=0;root.overlapProgress=({});root.targetProgress=0
    root.targetPointValid=false;root.gazeValid=false;root.gaze=Qt.point(-1,-1);root.canvasDragging=false
    keyboardGazeIndicator.resetMotion()
@@ -85,6 +92,7 @@ Window {
  }
  property bool usingGaze:desktopActive&&gazeEnabled&&trackerConnected
  onUsingGazeChanged:{
+  root.restoreArmed=false
   // Require fresh pointer motion after a gaze transition; stale hover must not
   // deflect a joystick again immediately after tracking loss.
   if(root.hovered.startsWith("key:")){
@@ -140,7 +148,10 @@ Window {
  onHitTestRevisionChanged:Qt.callLater(updateInputMask)
  readonly property string gazeTarget: {
   const revision=hitTestRevision
-  return usingGaze&&gazeValid ? keyAt(gaze.x*screenWidth-logicalX,gaze.y*screenHeight-logicalY) : ""
+  if(!usingGaze||!gazeValid)return ""
+  const px=gaze.x*screenWidth-logicalX,py=gaze.y*screenHeight-logicalY
+  if(edgeStrip)return restoreArmed&&inRestoreArea(px,py)?"key:0":""
+  return keyAt(px,py)
  }
  function styleOpacity(style,name) {
   const value=style&&style[name]!==undefined?Number(style[name]):1
@@ -181,8 +192,11 @@ Window {
  Connections {
   target:controller
   function onSettingsRequested(){if(controller.signInMode)return;settings.showNormal();settings.raise();settings.requestActivate()}
-  function onLayoutChanged(){root.hovered="";root.progress=0;root.pausedProgress=({});root.revealLayout()}
-  function onGazePoint(x,y,valid){keyboardGazeIndicator.updateMotion(x,y,valid);root.gazeValid=valid;root.gaze=Qt.point(x,y)}
+  function onLayoutChanged(){root.restoreArmed=false;root.hovered="";root.progress=0;root.pausedProgress=({});root.revealLayout()}
+  function onGeometryPreferencesChanged(){root.restoreArmed=false;controller.hover("");root.progress=0}
+  function onGazePoint(x,y,valid){
+   if(root.edgeStrip&&valid&&!root.inRestoreArea(x*root.screenWidth-root.logicalX,y*root.screenHeight-root.logicalY))root.restoreArmed=true
+   keyboardGazeIndicator.updateMotion(x,y,valid);root.gazeValid=valid;root.gaze=Qt.point(x,y)}
   function onChanged(){if(controller.keyboardTemporarilyHidden){root.hovered="";root.progress=0}if(!controller.targeting){root.targetProgress=0;root.targetPointValid=false}}
  }
  Timer {
@@ -342,6 +356,7 @@ Window {
    border.width:root.minimizedRecovery?0:1;border.color:root.keyboardBorder
    property bool active:enabled&&(root.overlapTargets.length>0?root.overlapTargets.indexOf(command)>=0:(root.usingGaze ? root.gazeTarget===command : root.hovered===command))
    Rectangle {anchors.fill:parent;color:root.dwellColor;opacity:key.active?0.18:0}
+   Rectangle {objectName:"stripDwellProgress";visible:root.edgeStrip;height:parent.height;width:parent.width*root.progress;color:root.dwellColor}
    Rectangle {
     anchors.fill:parent;anchors.margins:2
     visible:!key.heldStyle&&((key.sizeMoveKey&&controller.sizeMoveMode)||key.gamepadPressed||(key.magnifierKey&&controller.magnifierEnabled)||(key.sleepKey&&controller.paused)||(key.lookScrollKey&&controller.lookScrolling)||(key.magneticCursorKey&&controller.magneticCursor))
@@ -369,7 +384,7 @@ Window {
    Column {
     anchors.centerIn:parent;spacing:4
     opacity:key.foregroundOpacity
-    visible:key.modelData.kind==="DynamicKey"&&!key.unavailableReason
+    visible:key.modelData.kind==="DynamicKey"&&!key.unavailableReason&&!root.edgeStrip
     Image {
      anchors.horizontalCenter:parent.horizontalCenter
      // NoIcon is the pack's X symbol, not an instruction to hide the image.
@@ -864,16 +879,24 @@ Window {
       }
      }
      SettingsCard {
-      title:"Restore button";      visible:root.restoreButtonEnabled&&settingsCategory.currentIndex==1;Layout.fillWidth:true
+      title:"Minimize";visible:settingsCategory.currentIndex==1;Layout.fillWidth:true
       ColumnLayout {
        anchors.fill:parent;spacing:Kirigami.Units.largeSpacing
        RowLayout {
-        Desktop.Label {text:"Restore button corner"}
+        Desktop.Label {text:"Restore control"}
+        SettingsComboBox {objectName:"restoreControlSelector";model:["Button","Edge strip"];currentIndex:controller.restoreControl==="strip"?1:0;onActivated:controller.restoreControl=currentIndex===1?"strip":"button"}
+       }
+       SettingSlider {visible:controller.restoreControl==="strip";label:"Strip thickness";displayValue:controller.stripThickness+" px";from:1;to:16;stepSize:1;value:controller.stripThickness;onMoved:controller.stripThickness=value}
+       SettingSlider {visible:controller.restoreControl==="strip";label:"Dwell area";displayValue:controller.restoreDwellArea+" px";from:0;to:128;stepSize:1;value:controller.restoreDwellArea;onMoved:controller.restoreDwellArea=value}
+       SettingSlider {label:"Restore dwell";displayValue:controller.restoreDwellMs+" ms";from:250;to:2500;stepSize:50;value:controller.restoreDwellMs;onMoved:controller.restoreDwellMs=value}
+       RowLayout {
+        visible:controller.restoreControl!=="strip"
+        Desktop.Label {text:"Corner"}
         SettingsComboBox {model:["Top left","Top right","Bottom left","Bottom right"];currentIndex:controller.restoreCorner;onActivated:controller.restoreCorner=currentIndex}
        }
-       SettingSlider {label:"Restore button width";displayValue:controller.restoreWidth+" px";from:40;to:128;stepSize:8;value:controller.restoreWidth;onMoved:controller.restoreWidth=value}
-       SettingSlider {label:"Restore button height";displayValue:controller.restoreHeight+" px";from:40;to:128;stepSize:8;value:controller.restoreHeight;onMoved:controller.restoreHeight=value}
-       SettingSlider {label:"Restore button opacity";displayValue:controller.restoreOpacity+"%";from:10;to:100;stepSize:5;value:controller.restoreOpacity;onMoved:controller.restoreOpacity=value}
+       SettingSlider {visible:controller.restoreControl!=="strip";label:"Width";displayValue:controller.restoreWidth+" px";from:40;to:128;stepSize:8;value:controller.restoreWidth;onMoved:controller.restoreWidth=value}
+       SettingSlider {visible:controller.restoreControl!=="strip";label:"Height";displayValue:controller.restoreHeight+" px";from:40;to:128;stepSize:8;value:controller.restoreHeight;onMoved:controller.restoreHeight=value}
+       SettingSlider {label:"Opacity";displayValue:controller.restoreOpacity+"%";from:10;to:100;stepSize:5;value:controller.restoreOpacity;onMoved:controller.restoreOpacity=value}
       }
      }
      SettingsCard {
