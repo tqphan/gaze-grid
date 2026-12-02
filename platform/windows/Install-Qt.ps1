@@ -21,7 +21,7 @@ $env:SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AQTINSTALL = '3.3.1.dev168'
 try {
     Invoke-Checked $python @('-m', 'pip', 'install', '--no-index', '--no-deps', '--no-build-isolation', "$tools/source/aqtinstall-5a49f2b391ae8ee1d3c0dd87f8b33c1d49a4deb7")
 } finally { Remove-Item Env:SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AQTINSTALL }
-Invoke-Checked $python @('-m', 'aqt', 'install-qt', 'windows', 'desktop', '6.12.0', 'win64_msvc2022_64', '--outputdir', $Destination, '--modules', 'qtvirtualkeyboard', 'qttasktree')
+Invoke-Checked $python @('-m', 'aqt', 'install-qt', 'windows', 'desktop', '6.12.0', 'win64_msvc2022_64', '--outputdir', $Destination, '--modules', 'qtvirtualkeyboard', 'qttasktree', 'qtmultimedia')
 $qt = (Resolve-Path "$Destination/6.12.0/msvc2022_64").Path
 "$qt/bin" | Out-File $env:GITHUB_PATH -Append
 "QT_ROOT_DIR=$qt" | Out-File $env:GITHUB_ENV -Append

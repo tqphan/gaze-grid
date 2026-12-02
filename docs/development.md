@@ -29,7 +29,7 @@ cd /path/to/GazeGrid
 ./run.sh
 ```
 
-CMake and Ninja are installed locally in `.tools/`. The build uses the host Qt 6.12 or newer development packages, layer-shell-qt, libei and libspeechd (Speech Dispatcher). Settings also uses the KDE Kirigami and QQC2 desktop-style QML modules, with Qt Widgets providing native desktop control styling. No system helper was installed. `build.sh` defaults to an optimized `RelWithDebInfo` build with debugging symbols and runs the test suite. Use `./build.sh -DCMAKE_BUILD_TYPE=Debug` for an unoptimized debugging build. Runtime settings and caches stay under `runtime/` when using `run.sh`.
+CMake and Ninja are installed locally in `.tools/`. The build uses the host Qt 6.12 or newer development packages (including Multimedia), layer-shell-qt, libei and libspeechd (Speech Dispatcher). Settings also uses the KDE Kirigami and QQC2 desktop-style QML modules, with Qt Widgets providing native desktop control styling. No system helper was installed. `build.sh` defaults to an optimized `RelWithDebInfo` build with debugging symbols and runs the test suite. Use `./build.sh -DCMAKE_BUILD_TYPE=Debug` for an unoptimized debugging build. Runtime settings and caches stay under `runtime/` when using `run.sh`.
 
 The default SDK is the exact user-supplied `stream_engine_linux_3.0.4.6031` directory. Its headers are used for compilation and its x64 shared library is loaded by absolute path at runtime. The sibling 4.24 SDK is not used. SDK files are not copied into this project. The CMake cache variable `TOBII_SDK` allows relocating the same SDK.
 

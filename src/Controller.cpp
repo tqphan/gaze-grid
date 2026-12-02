@@ -26,6 +26,7 @@
 #include <QWindow>
 #include <QRegion>
 #include "ProfileStore.h"
+#include "PocketVoiceStore.h"
 #include <QTimer>
 #include <QSettings>
 #include <QDir>
@@ -114,6 +115,12 @@ Controller::Controller(bool signIn,const QJsonObject &signInProfile,TobiiInput *
  speechProfiles=profile.values.value("speechProfiles").toArray().toVariantList();
  if(speechProfiles.isEmpty())speechProfiles=ProfileStore::defaults()["speechProfiles"].toArray().toVariantList();
  speechProfileIndex=profile.values["activeSpeechProfile"].toInt(0);
+ if(!signInMode){
+  speechEngineValue=profile.values["speechEngine"].toString("system");
+  pocketRuntimeValue=profile.values["pocketRuntime"].toString();pocketModelValue=profile.values["pocketModel"].toString();
+  speechVoiceValue=profile.values["speechVoice"].toString();
+  if(speechEngineValue=="pocket")configureSpeech();
+ }
  setProcessPriority(profile.values["processPriority"].toInt(0));
  gazeEnabled=profile.values["gazeEnabled"].toBool(true);
  typedWordMode=profile.values["typedWordSuggestionMode"].toString("fallback");
@@ -519,6 +526,8 @@ bool Controller::savePreferences(){
  values["groupDwellTimes"]=QJsonObject::fromVariantMap(groupDwellValues);
  values["speechProfiles"]=QJsonArray::fromVariantList(speechProfiles);
  values["activeSpeechProfile"]=speechProfileIndex;
+ values["speechEngine"]=speechEngineValue;values["pocketRuntime"]=pocketRuntimeValue;
+ values["pocketModel"]=pocketModelValue;values["speechVoice"]=speechVoiceValue;
  values["processPriority"]=processPriorityValue;
  values["invalidGazeToleranceMs"]=gazeToleranceMs;
  values["dwellGraceMs"]=dwellGraceValue;
@@ -543,6 +552,7 @@ void Controller::resetPreferences(){
  if(!ProfileStore(configFile("profile.json")).save(values,error,true)){profileStatus=error;emit changed();return;}
  if(!paused)togglePause();
  speechProfiles=values["speechProfiles"].toArray().toVariantList();speechProfileIndex=0;emit speechProfilesChanged();
+ speechEngineValue="system";pocketRuntimeValue.clear();pocketModelValue.clear();speechVoiceValue.clear();configureSpeech();
  setProcessPriority(0);
  setMagnifierEnabled(false);
  setGazeEnabled(values["gazeEnabled"].toBool());
@@ -1542,6 +1552,43 @@ void Controller::updateSuggestions(){
 void Controller::resetLearning(){if(signInMode)return;frequencies.clear();QFile::remove(learnedFile(predictionLanguageValue));updateSuggestions();}
 void Controller::speak(){if(desktopActive&&!sensitiveInput)speech.speak(scratchpad);}
 void Controller::stopSpeech(){speech.stop();}
+QVariantList Controller::speechVoices()const{return signInMode?QVariantList():PocketVoiceStore(configFile("pocket-voices")).voices();}
+void Controller::configureSpeech(){
+ speech.configure(speechEngineValue,pocketRuntimeValue,pocketModelValue,PocketVoiceStore(configFile("pocket-voices")).path(speechVoiceValue));
+}
+void Controller::setSpeechEngine(QString value){
+ if(signInMode||(value!="system"&&value!="pocket")||value==speechEngineValue)return;
+ speechEngineValue=value;configureSpeech();emit changed();
+}
+void Controller::setPocketRuntime(QString value){
+ if(signInMode||value==pocketRuntimeValue)return;pocketRuntimeValue=value;configureSpeech();emit changed();
+}
+void Controller::setPocketModel(QString value){
+ if(signInMode||value==pocketModelValue)return;pocketModelValue=value;configureSpeech();emit changed();
+}
+void Controller::setSpeechVoice(QString value){
+ if(signInMode||value==speechVoiceValue)return;
+ if(!value.isEmpty()&&PocketVoiceStore(configFile("pocket-voices")).path(value).isEmpty())return;
+ speechVoiceValue=value;configureSpeech();emit changed();
+}
+bool Controller::importSpeechVoice(const QUrl &source){
+ if(signInMode||!source.isLocalFile())return false;
+ QString error;const auto id=PocketVoiceStore(configFile("pocket-voices")).importVoice(source.toLocalFile(),error);
+ if(id.isEmpty()){actionStatus=error;emit changed();return false;}
+ speechVoiceValue=id;configureSpeech();actionStatus="Voice added; Preview checks model compatibility";emit changed();return true;
+}
+bool Controller::renameSpeechVoice(QString name){
+ if(signInMode)return false;QString error;
+ const bool ok=PocketVoiceStore(configFile("pocket-voices")).rename(speechVoiceValue,name,error);
+ actionStatus=ok?"Voice renamed":error;emit changed();return ok;
+}
+bool Controller::removeSpeechVoice(){
+ if(signInMode)return false;speech.stop();QString error;
+ const bool ok=PocketVoiceStore(configFile("pocket-voices")).remove(speechVoiceValue,error);
+ if(ok){speechVoiceValue.clear();configureSpeech();}
+ actionStatus=ok?"Voice removed":error;emit changed();return ok;
+}
+void Controller::previewSpeechVoice(){if(desktopActive&&!sensitiveInput)speech.speak("Hello. This is my voice in Gaze Grid.");}
 
 bool Controller::keyToggled(const QVariantList &commands)const{
  const auto resolved=ShortcutMappings::resolve(commands,mappingProfile,bypassPlatformMappings(literal));

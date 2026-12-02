@@ -4,6 +4,7 @@
 #include <QElapsedTimer>
 #include <QVariantList>
 #include <QJsonObject>
+#include <QUrl>
 #include "PortalInput.h"
 #include "TobiiInput.h"
 #include "Dwell.h"
@@ -22,6 +23,11 @@ class Controller:public QObject{
  Q_OBJECT
  Q_PROPERTY(QVariantList speechProfiles READ getSpeechProfiles NOTIFY speechProfilesChanged)
  Q_PROPERTY(int activeSpeechProfile READ activeSpeechProfile WRITE setActiveSpeechProfile NOTIFY speechProfilesChanged)
+ Q_PROPERTY(QString speechEngine READ speechEngine WRITE setSpeechEngine NOTIFY changed)
+ Q_PROPERTY(QString pocketRuntime READ pocketRuntime WRITE setPocketRuntime NOTIFY changed)
+ Q_PROPERTY(QString pocketModel READ pocketModel WRITE setPocketModel NOTIFY changed)
+ Q_PROPERTY(QString speechVoice READ speechVoice WRITE setSpeechVoice NOTIFY changed)
+ Q_PROPERTY(QVariantList speechVoices READ speechVoices NOTIFY changed)
  Q_PROPERTY(bool cacheKeyboards READ cacheKeyboards WRITE setCacheKeyboards NOTIFY changed)
  Q_PROPERTY(int processPriority READ processPriority WRITE setProcessPriority NOTIFY changed)
  Q_PROPERTY(bool signInMode READ isSignInMode CONSTANT)
@@ -321,6 +327,21 @@ public:
  Q_INVOKABLE void removeSpeechItem(int index);
  Q_INVOKABLE void speak();
  Q_INVOKABLE void stopSpeech();
+ QString speechEngine()const{return speechEngineValue;}
+ QString pocketRuntime()const{return pocketRuntimeValue;}
+ QString pocketModel()const{return pocketModelValue;}
+ QString speechVoice()const{return speechVoiceValue;}
+ QVariantList speechVoices()const;
+ void setSpeechEngine(QString value);
+ void setPocketRuntime(QString value);
+ void setPocketModel(QString value);
+ void setSpeechVoice(QString value);
+ Q_INVOKABLE bool importSpeechVoice(const QUrl &source);
+ Q_INVOKABLE bool renameSpeechVoice(QString name);
+ Q_INVOKABLE bool removeSpeechVoice();
+ Q_INVOKABLE void previewSpeechVoice();
+ Q_INVOKABLE void choosePocketRuntime(const QUrl &source){if(source.isLocalFile())setPocketRuntime(source.toLocalFile());}
+ Q_INVOKABLE void choosePocketModel(const QUrl &source){if(source.isLocalFile())setPocketModel(source.toLocalFile());}
  // Used only by deterministic external-input integration checks.
  bool executeCommands(const QVariantList &commands){return desktopActive&&runner.start(commands);}
  bool executingCommands()const{return runner.busy();}
@@ -450,6 +471,8 @@ private:
  QElapsedTimer zoomClock;
  QImage capturedImage;
  SpeechOutput speech;
+ QString speechEngineValue="system",pocketRuntimeValue,pocketModelValue,speechVoiceValue;
+ void configureSpeech();
  QImage magnifiedImage;
  QRect magnifierCrop;
  QSize captureSize;

@@ -1169,6 +1169,56 @@ Window {
       title:"Speech";      visible:settingsCategory.currentIndex==4;Layout.fillWidth:true
       ColumnLayout {
        anchors.fill:parent;spacing:Kirigami.Units.largeSpacing
+       Desktop.Label {text:"Engine"}
+       Desktop.ComboBox {
+        objectName:"speechEngine";Layout.fillWidth:true;model:["System","Pocket TTS"]
+        currentIndex:controller.speechEngine==="pocket"?1:0;Accessible.name:"Engine"
+        onActivated:controller.speechEngine=currentIndex===1?"pocket":"system"
+       }
+       ColumnLayout {
+        visible:controller.speechEngine==="pocket";Layout.fillWidth:true
+        Desktop.Label {text:"Runtime"}
+        RowLayout {
+         Layout.fillWidth:true
+         Desktop.TextField {Layout.fillWidth:true;text:controller.pocketRuntime;Accessible.name:"Runtime";onEditingFinished:controller.pocketRuntime=text}
+         SettingsButton {text:"Browse";onClicked:pocketRuntimeDialog.open()}
+        }
+        Desktop.Label {text:"Model"}
+        RowLayout {
+         Layout.fillWidth:true
+         Desktop.TextField {Layout.fillWidth:true;text:controller.pocketModel;Accessible.name:"Model";onEditingFinished:controller.pocketModel=text}
+         SettingsButton {text:"Browse";onClicked:pocketModelDialog.open()}
+        }
+        Desktop.Label {text:"Voice"}
+        Desktop.ComboBox {
+         objectName:"speechVoice";Layout.fillWidth:true;model:controller.speechVoices;textRole:"name";Accessible.name:"Voice"
+         currentIndex:{for(var i=0;i<controller.speechVoices.length;i++)if(controller.speechVoices[i].id===controller.speechVoice)return i;return -1}
+         onActivated:controller.speechVoice=controller.speechVoices[currentIndex].id
+        }
+        Flow {
+         Layout.fillWidth:true;spacing:8
+         SettingsButton {text:"Add voice";onClicked:pocketVoiceDialog.open()}
+         SettingsButton {text:"Preview";enabled:controller.speechVoice.length>0;onClicked:controller.previewSpeechVoice()}
+         SettingsButton {text:"Remove";enabled:controller.speechVoice.length>0;onClicked:controller.removeSpeechVoice()}
+        }
+        RowLayout {
+         Layout.fillWidth:true
+         Desktop.TextField {id:pocketVoiceName;Layout.fillWidth:true;placeholderText:"Voice name";Accessible.name:"Voice name"}
+         SettingsButton {text:"Rename";enabled:controller.speechVoice.length>0&&pocketVoiceName.text.trim().length>0;onClicked:if(controller.renameSpeechVoice(pocketVoiceName.text))pocketVoiceName.clear()}
+        }
+       }
+       FileDialog {
+        id:pocketVoiceDialog;title:"Add voice";nameFilters:["Pocket voices (*.safetensors)"]
+        onAccepted:controller.importSpeechVoice(selectedFile)
+       }
+       FileDialog {
+        id:pocketRuntimeDialog;title:"Pocket Runtime"
+        onAccepted:controller.choosePocketRuntime(selectedFile)
+       }
+       FileDialog {
+        id:pocketModelDialog;title:"Pocket Model";nameFilters:["Pocket models (*.yaml *.yml)"]
+        onAccepted:controller.choosePocketModel(selectedFile)
+       }
        Flow {Layout.fillWidth:true;spacing:8
         Tool {id:speakButton;text:"Speak";command:"Speak"}
         Tool {id:stopSpeechButton;text:"Stop speech";command:"StopSpeech"}

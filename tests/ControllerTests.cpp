@@ -5,6 +5,7 @@
 #include "Controller.h"
 #include "AppPaths.h"
 #include "ProfileStore.h"
+#include "PocketVoiceFixture.h"
 #include "GazeClock.h"
 #include "MagnifierGeometry.h"
 #include "KeyboardPack.h"
@@ -442,6 +443,22 @@ private slots:
    QCOMPARE(c.dwellDuration("suggest:0"),1200);
    c.resetPreferences();QVERIFY(c.groupDwellTimes().isEmpty());QCOMPARE(c.dwellDuration("suggest:0"),750);
   }
+ }
+ void pocketSpeechPreferencesAndVoiceManagement(){
+  ProfileStore store(appConfigDirectory()+"/profile.json");QString error;QVERIFY(store.save(ProfileStore::defaults(),error,true));
+  QTemporaryDir dir;QVERIFY(dir.isValid());const auto source=dir.filePath("Test voice.safetensors");QVERIFY(writePocketVoiceFixture(source));QString id;
+  {
+   Controller c;QCOMPARE(c.speechEngine(),QString("system"));c.setSpeechEngine("invalid");QCOMPARE(c.speechEngine(),QString("system"));
+   c.setSpeechEngine("pocket");c.setPocketRuntime("runtime path");c.setPocketModel("model path");
+   QVERIFY(c.importSpeechVoice(QUrl::fromLocalFile(source)));id=c.speechVoice();QVERIFY(!id.isEmpty());
+   QVERIFY(c.renameSpeechVoice("Alice"));QVERIFY(!c.importSpeechVoice(QUrl("https://example.com/voice.safetensors")));QVERIFY(c.savePreferences());
+  }
+  {
+   Controller c;QCOMPARE(c.speechEngine(),QString("pocket"));QCOMPARE(c.pocketRuntime(),QString("runtime path"));QCOMPARE(c.pocketModel(),QString("model path"));QCOMPARE(c.speechVoice(),id);
+   c.setSpeechVoice("../../outside");QCOMPARE(c.speechVoice(),id);QVERIFY(c.removeSpeechVoice());QVERIFY(c.speechVoice().isEmpty());c.resetPreferences();QCOMPARE(c.speechEngine(),QString("system"));QVERIFY(c.pocketRuntime().isEmpty());
+  }
+  auto values=ProfileStore::defaults();values["speechEngine"]="invalid";QVERIFY(!ProfileStore::valid(values));values["speechEngine"]="pocket";QVERIFY(ProfileStore::valid(values));values["speechVoice"]=42;QVERIFY(!ProfileStore::valid(values));
+  Controller restricted(true);restricted.setSpeechEngine("pocket");QCOMPARE(restricted.speechEngine(),QString("system"));QVERIFY(!restricted.importSpeechVoice(QUrl::fromLocalFile(source)));
  }
  void speechProfilesConfigureConversationAndPersist(){
   ProfileStore store(appConfigDirectory()+"/profile.json");QString error;
