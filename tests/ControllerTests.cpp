@@ -22,6 +22,7 @@
 #include <atomic>
 #ifdef _WIN32
 #include <qt_windows.h>
+#include <QOperatingSystemVersion>
 #include <QSettings>
 #endif
 namespace {
@@ -118,7 +119,13 @@ private slots:
    for(int mode:{2,1}){
     c.setPowerThrottling(mode);QCOMPARE(c.powerThrottling(),mode);
     PROCESS_POWER_THROTTLING_STATE state{PROCESS_POWER_THROTTLING_CURRENT_VERSION};
-    QVERIFY(GetProcessInformation(GetCurrentProcess(),ProcessPowerThrottling,&state,sizeof(state)));
+    if(!GetProcessInformation(GetCurrentProcess(),ProcessPowerThrottling,&state,sizeof(state))){
+     const auto error=GetLastError();
+     // Server 2022 supports setting the policy but rejects this query before Windows build 22621.
+     QVERIFY2(error==ERROR_INVALID_PARAMETER&&QOperatingSystemVersion::current().microVersion()<22621,
+              qPrintable(QString("Power throttling query failed (Windows error %1)").arg(error)));
+     continue;
+    }
     QVERIFY(state.ControlMask&PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
     QCOMPARE(bool(state.StateMask&PROCESS_POWER_THROTTLING_EXECUTION_SPEED),mode==2);
    }
