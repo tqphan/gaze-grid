@@ -513,6 +513,13 @@ private slots:
    QCOMPARE(layout["keys"].toList().first().toMap()["individualDwell"].toBool(),!test.attributes.isEmpty());
   }
  }
+ void powerThrottlingPreferences(){
+  auto values=ProfileStore::defaults();
+  QCOMPARE(values["powerThrottling"].toInt(-1),0);
+  for(int mode=0;mode<=2;++mode){values["powerThrottling"]=mode;QVERIFY(ProfileStore::valid(values));}
+  for(const auto &invalid:QJsonArray{-1,3,1.5,"off",true}){values["powerThrottling"]=invalid;QVERIFY(!ProfileStore::valid(values));}
+  values.remove("powerThrottling");QVERIFY(ProfileStore::valid(values));
+ }
  void processPriorityPreferences(){
   auto values=ProfileStore::defaults();
   QCOMPARE(values["processPriority"].toInt(),0);

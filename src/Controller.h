@@ -30,6 +30,9 @@ class Controller:public QObject{
  Q_PROPERTY(QVariantList speechVoices READ speechVoices NOTIFY changed)
  Q_PROPERTY(bool cacheKeyboards READ cacheKeyboards WRITE setCacheKeyboards NOTIFY changed)
  Q_PROPERTY(int processPriority READ processPriority WRITE setProcessPriority NOTIFY changed)
+ Q_PROPERTY(int powerThrottling READ powerThrottling WRITE setPowerThrottling NOTIFY changed)
+ Q_PROPERTY(int gpuPreference READ gpuPreference WRITE setGpuPreference NOTIFY changed)
+ Q_PROPERTY(bool gameMode READ gameMode WRITE setGameMode NOTIFY gameModeChanged)
  Q_PROPERTY(bool signInMode READ isSignInMode CONSTANT)
  Q_PROPERTY(bool startWithWindows READ startsWithWindows NOTIFY changed)
  Q_PROPERTY(bool signInEnabled READ isSignInEnabled NOTIFY changed)
@@ -188,6 +191,12 @@ public:
  Q_INVOKABLE int dwellDuration(QString target)const;
  int processPriority()const{return processPriorityValue;}
  void setProcessPriority(int priority);
+ int powerThrottling()const{return powerThrottlingValue;}
+ void setPowerThrottling(int mode);
+ int gpuPreference()const{return gpuPreferenceValue;}
+ void setGpuPreference(int preference);
+ bool gameMode()const;
+ void setGameMode(bool enabled);
  // An injected tracker must outlive this controller; production uses the owned worker.
  explicit Controller(bool signIn=false,const QJsonObject &signInProfile={},TobiiInput *tracker=nullptr);~Controller()override;
  bool cacheKeyboards()const;
@@ -195,7 +204,7 @@ public:
  bool isSignInMode()const{return signInMode;}
  bool startsWithWindows()const;
  Q_INVOKABLE void configureWindowsStartup(bool enabled);
- Q_INVOKABLE void refreshWindowsStartup(){emit changed();}
+ Q_INVOKABLE void refreshWindowsSettings(){emit gameModeChanged();emit changed();}
  bool isSignInEnabled()const;
  bool isTrackerConnected()const{return trackerConnected;}
  bool isDesktopActive()const{return desktopActive;}
@@ -360,6 +369,7 @@ public:
  QStringList formattedSuggestions()const;
  QString suggestionPrefix()const;
 signals:
+ void gameModeChanged();
  void keyboardLabelsChanged();
  void speechProfilesChanged();
  void geometryPreferencesChanged();
@@ -508,6 +518,9 @@ private:
  QVariantMap groupDwellValues;
  int dwellMs=750;
  int processPriorityValue=0;
+ int powerThrottlingValue=0;
+ int gpuPreferenceValue=0,savedGpuPreference=0;
+ bool saveGpuPreference(QString &error);
  void rememberKeyboardGeometry();
  QJsonObject keyboardGeometry;
  int scalePercent=100;

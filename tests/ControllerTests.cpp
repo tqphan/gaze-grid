@@ -20,6 +20,10 @@
 #include <QSemaphore>
 #include <QStringListModel>
 #include <atomic>
+#ifdef _WIN32
+#include <qt_windows.h>
+#include <QSettings>
+#endif
 namespace {
 class LocalImeEditor:public QObject {
  Q_OBJECT
@@ -84,6 +88,54 @@ class ControllerTests:public QObject {
   c.setProperty("layout",QVariantMap{{"layoutMode","canvas"},{"activateoverlappingkeys",true},{"keys",content}});
  }
 private slots:
+#ifdef GAZE_GRID_WINDOWS
+ void gameModeFollowsWindowsAccount(){
+  QSettings gameBar(appConfigDirectory()+"/gamebar.ini",QSettings::IniFormat);
+  gameBar.remove("AutoGameModeEnabled");gameBar.sync();
+  Controller c;
+  QVERIFY(c.gameMode());
+  QVERIFY(!gameBar.contains("AutoGameModeEnabled"));
+  c.setGameMode(false);
+  QCOMPARE(gameBar.value("AutoGameModeEnabled").toInt(),0);
+  QVERIFY(c.savePreferences());c.resetPreferences();
+  QVERIFY(!c.gameMode());
+  Controller signIn(true);
+  signIn.setGameMode(true);
+  QVERIFY(!c.gameMode());
+  c.setDesktopActive(false);c.setGameMode(true);
+  QVERIFY(!c.gameMode());
+  c.setDesktopActive(true);c.setGameMode(true);
+  QCOMPARE(gameBar.value("AutoGameModeEnabled").toInt(),1);
+ }
+ void windowsPerformanceSettings(){
+  QSettings graphics(appConfigDirectory()+"/graphics.ini",QSettings::IniFormat);
+  graphics.setValue("flags","AutoHDREnable=1;GpuPreference=1;");graphics.sync();
+  {
+   Controller c;
+   QCOMPARE(c.powerThrottling(),0);QCOMPARE(c.gpuPreference(),1);
+   c.setPowerThrottling(-1);c.setGpuPreference(3);
+   QCOMPARE(c.powerThrottling(),0);QCOMPARE(c.gpuPreference(),1);
+   for(int mode:{2,1}){
+    c.setPowerThrottling(mode);QCOMPARE(c.powerThrottling(),mode);
+    PROCESS_POWER_THROTTLING_STATE state{PROCESS_POWER_THROTTLING_CURRENT_VERSION};
+    QVERIFY(GetProcessInformation(GetCurrentProcess(),ProcessPowerThrottling,&state,sizeof(state)));
+    QVERIFY(state.ControlMask&PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+    QCOMPARE(bool(state.StateMask&PROCESS_POWER_THROTTLING_EXECUTION_SPEED),mode==2);
+   }
+   c.setGpuPreference(2);
+   QCOMPARE(graphics.value("flags").toString(),QString("AutoHDREnable=1;GpuPreference=1;"));
+   graphics.setValue("flags","AutoHDREnable=0;GpuPreference=1;");graphics.sync();
+   QVERIFY(c.savePreferences());
+   QCOMPARE(graphics.value("flags").toString(),QString("GpuPreference=2;AutoHDREnable=0;"));
+  }
+  {
+   Controller c;QCOMPARE(c.powerThrottling(),1);QCOMPARE(c.gpuPreference(),2);
+   c.resetPreferences();QCOMPARE(c.powerThrottling(),0);QCOMPARE(c.gpuPreference(),0);
+   QCOMPARE(graphics.value("flags").toString(),QString("AutoHDREnable=0;"));
+  }
+  Controller restored;QCOMPARE(restored.powerThrottling(),0);QCOMPARE(restored.gpuPreference(),0);
+ }
+#endif
  void keyboardCachePreferencePersists(){
   {Controller c;c.resetPreferences();QVERIFY(!c.cacheKeyboards());c.setCacheKeyboards(true);QVERIFY(c.cacheKeyboards());QVERIFY(c.savePreferences());}
   {Controller c;QVERIFY(c.cacheKeyboards());c.resetPreferences();QVERIFY(!c.cacheKeyboards());QVERIFY(c.savePreferences());}

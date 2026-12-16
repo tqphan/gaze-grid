@@ -1,5 +1,6 @@
 #ifdef _WIN32
 #include "WindowsSignIn.h"
+#include "WindowsGpuPreference.h"
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -46,6 +47,15 @@ bool bypassPlatformMappings(bool literal){
 }
 QVariantMap command(QString tag,QString value){return {{"tag",tag},{"text",value}};}
 QString configFile(const QString &name){auto dir=appConfigDirectory();QDir().mkpath(dir);return QDir(dir).filePath(name);}
+#ifdef _WIN32
+QSettings gameBarSettings(){
+#if defined(GAZE_GRID_LOCAL_TEST) || defined(GAZE_GRID_ISOLATED_TEST)
+ return QSettings(configFile("gamebar.ini"),QSettings::IniFormat);
+#else
+ return QSettings("HKEY_CURRENT_USER\\Software\\Microsoft\\GameBar",QSettings::Registry64Format);
+#endif
+}
+#endif
 QString learnedFile(const QString &language){return configFile(language=="eng"?QString("learned.json"):"learned-"+language+".json");}
 QString panelPlacementReason(const QVariantMap &layout){
 
@@ -344,6 +354,12 @@ Controller::Controller(bool signIn,const QJsonObject &signInProfile,TobiiInput *
   keyboardGeometry[start]=QJsonObject{{"keyboardScale",scalePercent},{"keyboardWidthScale",keyboardWidthScaleValue},{"keyboardHorizontalOffset",keyboardHorizontalOffsetValue},{"keyboardVerticalOffset",keyboardVerticalOffsetValue}};
  }
  openLayout(start,false);
+#ifdef _WIN32
+ if(!signInMode){
+  setPowerThrottling(profile.values["powerThrottling"].toInt());
+  gpuPreferenceValue=savedGpuPreference=WindowsGpuPreference::read(profileStatus);
+ }
+#endif
 }
 Controller::~Controller(){desktopActive=false;stopTracker();runner.cancel();endButtonHold();gameController.reset();activeJoystick=-1;pointer.cancel();portal.releaseAll();portal.close();
  if(signInMode)return;
@@ -529,6 +545,7 @@ bool Controller::savePreferences(){
  values["speechEngine"]=speechEngineValue;values["pocketRuntime"]=pocketRuntimeValue;
  values["pocketModel"]=pocketModelValue;values["speechVoice"]=speechVoiceValue;
  values["processPriority"]=processPriorityValue;
+ values["powerThrottling"]=powerThrottlingValue;
  values["invalidGazeToleranceMs"]=gazeToleranceMs;
  values["dwellGraceMs"]=dwellGraceValue;
  values["showPausedDwellProgress"]=showPausedDwellProgress;
@@ -538,6 +555,7 @@ bool Controller::savePreferences(){
  values["clampGazeForKeyboard"]=clampGazeForKeyboard;
  values["clampGazeForPointSelection"]=clampGazeForPointSelection;
  QString error;bool ok=ProfileStore(configFile("profile.json")).save(values,error);
+ if(ok)ok=saveGpuPreference(error);
  profileStatus=ok?QString():error;emit changed();return ok;
 }
 bool Controller::cacheKeyboards()const{return KeyboardPack::cacheEnabled();}
@@ -594,7 +612,11 @@ void Controller::resetPreferences(){
  setGazeSmoothingLevel(values["gazeSmoothingLevel"].toInt());setSmoothWhenChangingGazeTarget(false);gazeSmoothing.reset();millMouseSmoothing.reset();
  keyboardGeometry={};
  openLayout(values["startLayout"].toString(),false);
- profileStatus="Preferences reset. Input remains paused.";emit changed();
+ profileStatus="Preferences reset. Input remains paused.";
+ setPowerThrottling(0);
+ setGpuPreference(0);
+ if(!saveGpuPreference(error))profileStatus=error;
+ emit changed();
 }
 void Controller::setProcessPriority(int priority){
  if(priority<0||priority>2)return;
@@ -608,6 +630,36 @@ void Controller::setProcessPriority(int priority){
  if(priority!=0)return;
 #endif
  processPriorityValue=priority;emit changed();
+}
+void Controller::setPowerThrottling(int mode){
+ if(signInMode||mode<0||mode>2||mode==powerThrottlingValue)return;
+#ifdef _WIN32
+ PROCESS_POWER_THROTTLING_STATE state{};
+ state.Version=PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+ // Zero control mask restores automatic scheduling. Off and On override execution speed.
+ if(mode!=0)state.ControlMask=PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+ if(mode==2)state.StateMask=PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+ if(!SetProcessInformation(GetCurrentProcess(),ProcessPowerThrottling,&state,sizeof(state))){
+  profileStatus=QString("Could not change power throttling (Windows error %1).").arg(GetLastError());
+  emit changed();return;
+ }
+ powerThrottlingValue=mode;emit changed();
+#endif
+}
+void Controller::setGpuPreference(int preference){
+#ifdef _WIN32
+ if(signInMode||preference<0||preference>2||preference==gpuPreferenceValue)return;
+ gpuPreferenceValue=preference;emit changed();
+#endif
+}
+bool Controller::saveGpuPreference(QString &error){
+#ifdef _WIN32
+ // Leave external graphics changes alone when saving unrelated preferences.
+ if(gpuPreferenceValue==savedGpuPreference)return true;
+ if(!WindowsGpuPreference::write(gpuPreferenceValue,error))return false;
+ savedGpuPreference=gpuPreferenceValue;
+#endif
+ return true;
 }
 void Controller::setRestoreCorner(int corner){
  corner=qBound(0,corner,3);if(corner==recoveryCorner)return;
@@ -1699,6 +1751,27 @@ bool Controller::saveCanvasGeometry(){
  emit changed();return saved;
 }
 
+// Game Mode belongs to the Windows user, so profile save and reset leave it alone.
+bool Controller::gameMode()const{
+#ifdef _WIN32
+ if(!signInMode)return gameBarSettings().value("AutoGameModeEnabled",1).toInt()==1;
+#endif
+ return false;
+}
+void Controller::setGameMode(bool enabled){
+#ifdef _WIN32
+ if(!signInMode&&desktopActive){
+  auto settings=gameBarSettings();
+  settings.setValue("AutoGameModeEnabled",enabled?1:0);
+  settings.sync();
+  if(settings.status()!=QSettings::NoError||gameMode()!=enabled){
+   profileStatus="Could not change Windows Game Mode.";
+   emit changed();
+  }
+ }
+ emit gameModeChanged();
+#endif
+}
 bool Controller::startsWithWindows()const{
 #ifdef _WIN32
  QSettings run("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",QSettings::Registry64Format);

@@ -607,7 +607,7 @@ Window {
   }
  }
  Window {
-  id:settings;onActiveChanged:if(active)controller.refreshWindowsStartup();objectName:"settingsWindow";visible:false;width:1100;height:800;title:"Settings";color:Kirigami.Theme.backgroundColor
+  id:settings;onActiveChanged:if(active)controller.refreshWindowsSettings();objectName:"settingsWindow";visible:false;width:1100;height:800;title:"Settings";color:Kirigami.Theme.backgroundColor
   minimumWidth:Math.min(760,root.screenWidth);minimumHeight:Math.min(500,root.screenHeight-60)
   ColorDialog {
    id:gazeColorDialog
@@ -1309,6 +1309,30 @@ Window {
         }
        }
        Desktop.Label {text:Qt.platform.os==="windows"?"Applies immediately. Save preferences to keep this priority after restarting.":"Process priority settings are available on Windows.";wrapMode:Text.Wrap;Layout.fillWidth:true;opacity:0.6}
+       GridLayout {
+        visible:Qt.platform.os==="windows";columns:2;rowSpacing:Kirigami.Units.largeSpacing
+        Desktop.Label {text:"Power throttling"}
+        SettingsComboBox {
+         objectName:"powerThrottlingSelector";Accessible.name:"Power throttling"
+         Layout.preferredWidth:200
+         model:["Let Windows decide","Off","On"]
+         currentIndex:controller.powerThrottling
+         onActivated:controller.powerThrottling=currentIndex
+        }
+        Desktop.Label {text:"GPU preference"}
+        SettingsComboBox {
+         objectName:"gpuPreferenceSelector";Accessible.name:"GPU preference"
+         Layout.preferredWidth:200
+         model:["Let Windows decide","Power saving","High performance"]
+         currentIndex:controller.gpuPreference
+         onActivated:controller.gpuPreference=currentIndex
+        }
+       }
+       SettingsCheckBox {
+        objectName:"gameModeToggle";text:"Windows Game Mode";visible:Qt.platform.os==="windows"
+        checked:controller.gameMode
+        onToggled:controller.gameMode=checked
+       }
       }
      }
     }

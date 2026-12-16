@@ -9,6 +9,7 @@
 #include <QInputMethodEvent>
 #include <QStringListModel>
 #include <QTemporaryDir>
+#include <QSettings>
 #include "Controller.h"
 #include "SymbolProvider.h"
 #include "AppPaths.h"
@@ -110,6 +111,43 @@ class LocalImeUiTests:public QObject {
   void stop(){window->setProperty("gazeValid",false);controller.hover("");}
  };
 private slots:
+ void systemPerformanceChoices(){
+  View view;QVERIFY(view.window);
+  auto settings=view.window->findChild<QObject*>("settingsWindow");QVERIFY(settings);
+  settings->setProperty("visible",true);
+  auto category=settings->findChild<QObject*>("settingsCategory");QVERIFY(category);category->setProperty("currentIndex",8);
+  auto gameMode=settings->findChild<QQuickItem*>("gameModeToggle");QVERIFY(gameMode);
+#ifdef _WIN32
+  QVERIFY(gameMode->isVisible());
+  QSettings gameBar(appConfigDirectory()+"/gamebar.ini",QSettings::IniFormat);
+  gameBar.setValue("AutoGameModeEnabled",0);gameBar.sync();
+  view.controller.refreshWindowsSettings();
+  QVERIFY(!gameMode->property("checked").toBool());
+  for(bool enabled:{true,false}){
+   QVERIFY(QMetaObject::invokeMethod(gameMode,"click"));
+   QCOMPARE(view.controller.gameMode(),enabled);
+   QCOMPARE(gameMode->property("checked").toBool(),enabled);
+  }
+  gameBar.setValue("AutoGameModeEnabled",1);gameBar.sync();
+  view.controller.refreshWindowsSettings();
+  QVERIFY(gameMode->property("checked").toBool());
+#else
+  QVERIFY(!gameMode->isVisible());
+#endif
+  for(const auto &name:QStringList{"powerThrottling","gpuPreference"}){
+   auto selector=settings->findChild<QQuickItem*>(name+"Selector");QVERIFY(selector);
+#ifdef _WIN32
+   QVERIFY(selector->isVisible());
+   for(int value:{1,2,0}){
+    selector->setProperty("currentIndex",value);QVERIFY(QMetaObject::invokeMethod(selector,"activated",Q_ARG(int,value)));
+    QCOMPARE(view.controller.property(name.toLatin1().constData()).toInt(),value);
+   }
+#else
+   QVERIFY(!selector->isVisible());
+#endif
+  }
+  QVERIFY(view.bindingWarnings.isEmpty());
+ }
  void smoothingAndAssistChoicesReachController(){
   View view;QVERIFY(view.window);
   auto settings=view.window->findChild<QObject*>("settingsWindow");QVERIFY(settings);
