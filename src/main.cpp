@@ -583,11 +583,11 @@ int main(int argc,char **argv){
   // Full-screen layouts must use the whole output, including panel reservations.
   const bool fullScreen=layout.value("width").toString().trimmed()=="100%"
    &&layout.value("height").toString().trimmed()=="100%";
-  if(!fullScreen&&controller.keyboardScale()!=100&&!controller.property("layoutName").toString().startsWith("minimized-off-screen-"))
+  if(!fullScreen&&controller.keyboardScale()!=100&&!controller.minimized())
    height=qBound(1,int(height*controller.keyboardScale()/100.0),qMax(1,size.height()-84));
   bool top=layout["position"].toString()=="Top";
   int offset=int(dimension(layout.value("verticaloffset","0").toString(),size.height()));
-  const bool minimized=controller.property("layoutName").toString().startsWith("minimized-off-screen-");
+  const bool minimized=controller.minimized();
   if(!fullScreen&&!minimized){
    width=qBound(1,int(width*controller.keyboardWidthScale()/100.0),size.width());
    offset+=qRound(size.height()*controller.keyboardVerticalOffset()/100.0);
@@ -600,16 +600,21 @@ int main(int argc,char **argv){
    y=qBound(0,y,qMax(0,size.height()-height));
   }
   if(fullScreen){width=size.width();height=size.height();x=0;y=0;offset=0;}
-  // Linux needs an on-screen recovery surface; Windows uses the XML offsets.
-#ifdef GAZE_GRID_LINUX
+  // Minimized controls always stay on screen.
   if(minimized){
-   width=qMin(controller.restoreWidth(),size.width());
-   height=qMin(controller.restoreHeight(),size.height());
-   const int corner=controller.restoreCorner();
-   x=corner%2?size.width()-width:0;
-   y=corner>=2?size.height()-height:0;
+   if(controller.property("restoreControl").toString()=="strip"){
+    width=qMax(1,int(size.width()*.2));
+    height=qBound(1,controller.property("stripThickness").toInt(),16);
+    x=(size.width()-width)/2;
+    y=controller.property("layoutName").toString().endsWith("-top")?0:size.height()-height;
+   }else{
+    width=qMin(controller.restoreWidth(),size.width());
+    height=qMin(controller.restoreHeight(),size.height());
+    const int corner=controller.restoreCorner();
+    x=corner%2?size.width()-width:0;
+    y=corner>=2?size.height()-height:0;
+   }
   }
-#endif
 #ifdef _WIN32
   // Match primary-display capture and normalized gaze coordinates on Windows.
   if(target){target->setScreen(screen);target->setGeometry(screen->geometry());}
@@ -618,7 +623,7 @@ int main(int argc,char **argv){
   window->setProperty("screenWidth",size.width());window->setProperty("screenHeight",size.height());window->setProperty("logicalX",x);window->setProperty("logicalY",y);
 #ifdef GAZE_GRID_LINUX
   if(QGuiApplication::platformName().startsWith("wayland")){
-   const bool useLayer=top||fullScreen||(!minimized&&(controller.keyboardHorizontalOffset()!=0||controller.keyboardVerticalOffset()!=0));
+   const bool useLayer=minimized||top||fullScreen||(!minimized&&(controller.keyboardHorizontalOffset()!=0||controller.keyboardVerticalOffset()!=0));
    if(inputMethod&&!inputMethod->attachPanel(window,useLayer)){QTextStream(stderr)<<"Unable to assign keyboard surface role\n";app.exit(2);return;}
    // Keep every keyboard layout above fullscreen clients without taking focus.
    if(!inputMethod||useLayer){auto layer=LayerShellQt::Window::get(window);layer->setScope("gaze-grid-keyboard");layer->setScreen(screen);layer->setLayer(LayerShellQt::Window::LayerOverlay);
@@ -644,7 +649,7 @@ int main(int argc,char **argv){
  QObject::connect(&app,&QGuiApplication::screenAdded,&app,[&](QScreen *screen){watchScreen(screen);displayChanged();});
  QObject::connect(&app,&QGuiApplication::screenRemoved,&app,displayChanged);
  QObject::connect(&app,&QGuiApplication::primaryScreenChanged,&app,displayChanged);
- applyGeometry();restoreSettingsPlacement();window->show();
+ applyGeometry();restoreSettingsPlacement();controller.captureConversationFocus(window);window->show();
  if(settingsPlacementCheck){
   settings->showNormal();
   QTimer::singleShot(350,&app,[&]{
@@ -1236,6 +1241,52 @@ int main(int argc,char **argv){
   });
   poll->start();QTimer::singleShot(4000,&app,[&]{QTextStream(stderr)<<"FAIL: startup dwell timed out"<<Qt::endl;app.exit(2);});
  }
+ if(app.arguments().contains("--edge-strip-ui-check")){
+  controller.setProperty("paused",false);controller.setProperty("restoreControl","strip");
+  controller.setProperty("stripThickness",2);controller.setProperty("restoreDwellArea",24);controller.setProperty("restoreDwellMs",250);
+  window->setProperty("gazeEnabled",true);window->setProperty("trackerConnected",true);
+  auto poll=new QTimer(&app);poll->setInterval(25);
+  QObject::connect(poll,&QTimer::timeout,&app,[&,edge=0,tick=0]()mutable{
+   const QString original=edge==0?"main-14x1-bottom":"main-14x1-top";
+   if(tick==0){controller.openLayout(original,false);controller.openLayout(edge==0?"minimized-off-screen-bottom":"minimized-off-screen-top",true);}
+   const double sw=window->property("screenWidth").toDouble(),sh=window->property("screenHeight").toDouble();
+   const double x=window->property("logicalX").toDouble()+window->width()/2.;
+   const double y=edge==0?sh-10:10; // Inside dwell area, outside the two-pixel strip.
+   auto gaze=[&](double px,double py,bool valid=true){emit controller.gazePoint(px/sw,py/sh,valid);};
+   if(tick<18){
+    if(!controller.minimized()||window->height()!=2||window->property("logicalY").toInt()!=(edge==0?int(sh)-2:0)){
+     QTextStream(stderr)<<"FAIL: strip restored before looking away or left the screen edge"<<Qt::endl;app.exit(2);return;
+    }
+    gaze(x,y);
+   }else if(tick==18){
+    gaze(sw/2,sh/2,false); // Invalid data must not arm restoration.
+   }else if(tick<32){
+    if(window->property("restoreArmed").toBool()||!controller.minimized()){
+     QTextStream(stderr)<<"FAIL: invalid gaze armed restoration"<<Qt::endl;app.exit(2);return;
+    }
+    gaze(x,y);
+   }else if(tick==32){gaze(sw/2,sh/2);}
+   else if(tick<38){gaze(x,y);}
+   else if(tick==38){
+    if(!controller.minimized()||window->property("progress").toDouble()<=0){
+     QTextStream(stderr)<<"FAIL: strip dwell did not accumulate"<<Qt::endl;app.exit(2);return;
+    }
+    gaze(sw/2,sh/2); // Leaving the area cancels partial progress.
+   }else if(tick<43){gaze(sw/2,sh/2);}
+   else if(tick==43){
+    if(window->property("progress").toDouble()!=0){QTextStream(stderr)<<"FAIL: strip dwell did not cancel"<<Qt::endl;app.exit(2);return;}
+    gaze(x,edge==0?sh+10:-10);
+   }else if(tick<64){
+    if(!controller.minimized()){
+     if(controller.property("layoutName").toString()!=original){QTextStream(stderr)<<"FAIL: strip lost return layout"<<Qt::endl;app.exit(2);return;}
+     if(++edge==2){QTextStream(stdout)<<"PASS: thin strips, look-away arming, cancellation and beyond-edge restore on both edges"<<Qt::endl;app.quit();return;}
+     tick=-1;
+    }else gaze(x,edge==0?sh+10:-10);
+   }else{QTextStream(stderr)<<"FAIL: strip restore timed out"<<Qt::endl;app.exit(2);return;}
+   ++tick;
+  });
+  poll->start();QTimer::singleShot(12000,&app,[&]{app.exit(2);});
+ }
  if(app.arguments().contains("--dwell-minimize-check")){
   controller.setRestoreCorner(0);controller.setRestoreWidth(40);controller.setRestoreHeight(128);
   controller.setProperty("paused",false);controller.setProperty("dwellMs",250);
@@ -1243,27 +1294,13 @@ int main(int argc,char **argv){
   auto poll=new QTimer(&app);poll->setInterval(25);
   QObject::connect(poll,&QTimer::timeout,&app,[&,stage=0,corner=0]()mutable{
    const QStringList expected{"minimized-off-screen-bottom","main-14x1-bottom","minimized-off-screen-top","main-14x1-top"};
-   if(controller.property("layoutName").toString().startsWith("minimized-off-screen-")){
-#ifdef GAZE_GRID_LINUX
+   if(controller.minimized()){
     const int expectedX=corner%2?window->property("screenWidth").toInt()-window->width():0;
     const int expectedY=corner>=2?window->property("screenHeight").toInt()-window->height():0;
     if(window->property("logicalX").toInt()!=expectedX||window->property("logicalY").toInt()!=expectedY){
      QTextStream(stderr)<<"FAIL: restore button is not flush with its screen corner"<<Qt::endl;app.exit(2);return;
     }
-#else
-    const int screenWidth=window->property("screenWidth").toInt();
-    const int screenHeight=window->property("screenHeight").toInt();
-    const bool top=controller.property("layoutName").toString().endsWith("-top");
-    const int expectedWidth=qMax(1,int(screenWidth*.2));
-    const int expectedHeight=qMax(1,int(screenHeight*.2));
-    const int expectedY=(top?0:screenHeight-expectedHeight)+int(screenHeight*(top?-.1995:.1995));
-    if(window->width()!=expectedWidth||window->height()!=expectedHeight
-       ||window->property("logicalX").toInt()!=(screenWidth-expectedWidth)/2
-       ||window->property("logicalY").toInt()!=expectedY
-       ||window->property("minimizedRecovery").toBool()){
-     QTextStream(stderr)<<"FAIL: original off-screen minimized layout was overridden"<<Qt::endl;app.exit(2);return;
-    }
-#endif
+
    }
    if(controller.property("layoutName").toString()==expected[stage]){
     if(++stage==4){

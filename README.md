@@ -8,7 +8,7 @@ It uses Qt 6 Quick/QML and C++20.
 ## Build and run
 
 On Windows, install Qt 6.12 LTS MinGW x64 and its matching compiler, CMake, and
-Ninja under `C:\Qt`, then double-click **run.cmd** or run:
+Ninja and Qt Multimedia under `C:\Qt`, then double-click **run.cmd** or run:
 
 ```powershell
 .\build.ps1 -Run
@@ -39,6 +39,7 @@ Without a connected tracker, mouse dwell remains available.
 - [Virtual game controller](docs/game-controller.md): setup and action reference.
 - [Development and diagnostics](docs/development.md): builds, isolated tests, and experimental Plasma input method.
 - [Windows](docs/windows.md): installation, signing, startup, and secure-desktop integration.
+- [Pocket TTS](docs/pocket-tts.md): offline speech setup and importing additional voices.
 - [Roadmap](docs/roadmap.md): scope, remaining work, and acceptance gates.
 - [Historical acceptance](docs/archive/host-acceptance.md) and [Plasma research](docs/archive/plasma-system-keyboard-research.md).
 - [Security audit](docs/security-audit-2026-11-08.md) and [release notes](docs/releases/).

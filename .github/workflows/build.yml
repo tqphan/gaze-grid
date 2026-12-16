@@ -13,7 +13,7 @@ jobs:
       - name: Install build and desktop dependencies
         run: |
           printf '%s\n' 'Server = https://archive.archlinux.org/repos/2026/11/11/$repo/os/$arch' > /etc/pacman.d/mirrorlist
-          pacman -Syyuu --noconfirm --needed git cmake ninja gcc pkgconf qt6-base qt6-declarative qt6-svg qt6-virtualkeyboard qt6-wayland layer-shell-qt libei speech-dispatcher kirigami qqc2-desktop-style dbus
+          pacman -Syyuu --noconfirm --needed git cmake ninja gcc pkgconf qt6-base qt6-declarative qt6-svg qt6-multimedia qt6-virtualkeyboard qt6-wayland layer-shell-qt libei speech-dispatcher kirigami qqc2-desktop-style dbus
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false

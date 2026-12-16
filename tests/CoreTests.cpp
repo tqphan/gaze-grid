@@ -378,6 +378,65 @@ private slots:
    QCOMPARE(output,enabled?QString("word")+mark+" ":QString("word ")+mark);
   }
  }
+ void predictionsTemporarilyReleaseAnyHeldKey(){
+  for(const QString name:{"LSHIFT","RSHIFT","LCONTROL","RCONTROL","LMENU","RMENU","LWIN","RWIN","A","SPACE","BACK","LEFT"}){
+   ActionRunner runner;QString inserted;QStringList events;
+   runner.sendKey=[&](QString key,bool down){events<<key+(down?"+":"-");return true;};
+   runner.sendText=[&](QString text){if(!runner.heldKeys().isEmpty())return false;inserted=text;return true;};
+   QSignalSpy finished(&runner,&ActionRunner::finished);
+   QVERIFY(runner.start({cmd("KeyToggle",name)}));QTRY_COMPARE(finished.size(),1);
+   auto completion=cmd("Text",QString::fromUtf8("caf\xc3\xa9 "));
+   completion["literalCompletion"]=true;completion["removePrefix"]=1;completion["removeSuffix"]=1;
+   events.clear();
+   QVERIFY(runner.completeWithReleasedKeys([&]{return runner.start({completion});}));
+   QVERIFY(!runner.isHeld(name));QTRY_COMPARE(finished.size(),2);
+   QCOMPARE(inserted,completion["text"].toString());QVERIFY(runner.isHeld(name));
+   QCOMPARE(events.first(),name+"-");QCOMPARE(events.last(),name+"+");
+   QVERIFY(events.contains("BACK+"));QVERIFY(events.contains("DELETE+"));
+   runner.cancel();QVERIFY(runner.heldKeys().isEmpty());
+  }
+ }
+ void predictionReleaseConsumesLatchesAndPreservesToggleOwnership(){
+  ActionRunner runner;runner.sendKey=[](QString,bool){return true;};
+  QSignalSpy finished(&runner,&ActionRunner::finished);
+  QVERIFY(runner.start({cmd("Action","LShift")}));QTRY_COMPARE(finished.size(),1);
+  QCOMPARE(runner.modifierStates()["LSHIFT"].toString(),QString("latched"));
+  QVERIFY(runner.toggleDwellKey({cmd("Text","a")}));
+  QVERIFY(runner.completeWithReleasedKeys([&]{return runner.heldKeys().isEmpty();}));
+  QVERIFY(!runner.shifted());QVERIFY(runner.isToggled({cmd("Text","a")}));
+  QVERIFY(runner.toggleDwellKey({cmd("Text","a")}));QVERIFY(runner.heldKeys().isEmpty());
+  QVERIFY(runner.start({cmd("Action","LCtrl")}));QTRY_COMPARE(finished.size(),2);
+  QVERIFY(runner.start({cmd("Action","LCtrl")}));QTRY_COMPARE(finished.size(),3);
+  QVERIFY(runner.completeWithReleasedKeys([&]{return runner.heldKeys().isEmpty();}));
+  QCOMPARE(runner.modifierStates()["LCONTROL"].toString(),QString("locked"));
+  runner.cancel();
+ }
+ void predictionReleaseFailureAndCancellationClearHolds(){
+  for(const QString failure:{"release","insert","restore","cancel"}){
+   ActionRunner runner;bool completing=false;
+   runner.sendKey=[&](QString name,bool down){return !(completing&&name=="LCONTROL"&&((failure=="release"&&!down)||(failure=="restore"&&down)));};
+   runner.sendText=[&](QString){return failure!="insert";};
+   QSignalSpy finished(&runner,&ActionRunner::finished);
+   QVERIFY(runner.start({cmd("KeyToggle","LCONTROL")}));QTRY_COMPARE(finished.size(),1);
+   completing=true;
+   auto completion=cmd("Text","word ");completion["literalCompletion"]=true;completion["alwaysUnicode"]=true;
+   const bool started=runner.completeWithReleasedKeys([&]{return runner.start({completion});});
+   if(failure=="release")QVERIFY(!started);else QVERIFY(started);
+   if(failure=="cancel")runner.cancel(true,true);
+   QTRY_VERIFY(!runner.busy());QVERIFY(runner.heldKeys().isEmpty());
+   QCOMPARE(finished.size(),1);QVERIFY(runner.modifierStates().isEmpty());
+  }
+ }
+ void predictionReleaseOrdersOrdinaryKeysAroundModifiers(){
+  ActionRunner runner;QStringList events;
+  runner.sendKey=[&](QString name,bool down){events<<name+(down?"+":"-");return true;};
+  QSignalSpy finished(&runner,&ActionRunner::finished);
+  QVERIFY(runner.start({cmd("KeyToggle","LCONTROL"),cmd("KeyToggle","A")}));QTRY_COMPARE(finished.size(),1);
+  events.clear();
+  QVERIFY(runner.completeWithReleasedKeys([&]{events<<"completion";return runner.heldKeys().isEmpty();}));
+  QCOMPARE(events,QStringList({"A-","LCONTROL-","completion","LCONTROL+","A+"}));
+  runner.cancel();
+ }
  void predictionsUseUnicodeOnlyForNonAscii(){
   for(bool system:{false,true}){
    ActionRunner runner;runner.physicalText=system;runner.physicalTextReady=[]{return true;};
@@ -453,6 +512,13 @@ private slots:
    QCOMPARE(layout["keys"].toList().first().toMap()["dwell"].toInt(),test.expected);
    QCOMPARE(layout["keys"].toList().first().toMap()["individualDwell"].toBool(),!test.attributes.isEmpty());
   }
+ }
+ void powerThrottlingPreferences(){
+  auto values=ProfileStore::defaults();
+  QCOMPARE(values["powerThrottling"].toInt(-1),0);
+  for(int mode=0;mode<=2;++mode){values["powerThrottling"]=mode;QVERIFY(ProfileStore::valid(values));}
+  for(const auto &invalid:QJsonArray{-1,3,1.5,"off",true}){values["powerThrottling"]=invalid;QVERIFY(!ProfileStore::valid(values));}
+  values.remove("powerThrottling");QVERIFY(ProfileStore::valid(values));
  }
  void processPriorityPreferences(){
   auto values=ProfileStore::defaults();

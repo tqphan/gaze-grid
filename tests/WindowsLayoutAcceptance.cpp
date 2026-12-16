@@ -4,6 +4,7 @@
 #include "SystemKeyboard.h"
 #include "WindowsKeyboardLayout.h"
 #include "WindowsInput.h"
+#include "ConversationFocus.h"
 #include <algorithm>
 #include <cstdio>
 #include <vector>
@@ -179,6 +180,14 @@ private slots:
         QVERIFY(press("APOSTROPHE"));QTest::qWait(100);QCOMPARE(text(),QString());
         for(int repeat=0;repeat<5;++repeat)for(int scan=2;scan<=53;++scan)keyboard.label(scan,{});
         QVERIFY(press("E"));QTRY_COMPARE_WITH_TIMEOUT(text(),QString::fromUtf8("\xc3\xa9"),15000);
+    }
+    void conversationReturnsFocusToExternalApplication(){
+        ConversationFocus focus;focus.capture();
+        ShowWindow(settings,SW_SHOW);SetForegroundWindow(settings);
+        QTRY_COMPARE_WITH_TIMEOUT(GetForegroundWindow(),settings,15000);
+        focus.capture(); // Repeated scratchpad activation keeps the original target.
+        focus.restore(reinterpret_cast<quintptr>(settings));
+        QTRY_COMPARE_WITH_TIMEOUT(GetForegroundWindow(),window,15000);
     }
     void settingsRetainsLastExternalLayout(){
         QVERIFY(select(1));QCOMPARE(keyboard.label(16,{}),QString("a"));

@@ -5,6 +5,12 @@
 class SpeechTests:public QObject {
  Q_OBJECT
 private slots:
+ void pocketFailureDoesNotFallBackToNative(){
+  std::atomic<int> says=0;SpeechOutput speech({[]{return true;},[&](const QString &){++says;return true;},[]{return true;},[]{}});
+  QSignalSpy status(&speech,&SpeechOutput::status);speech.configure("pocket",{}, {}, {});speech.speak("hello");
+  bool missing=false;for(const auto &row:status)if(row[0].toString().contains("Choose Pocket"))missing=true;QVERIFY(missing);QCOMPARE(says.load(),0);
+  speech.configure("system",{}, {}, {});speech.speak("hello");QTRY_COMPARE(says.load(),1);
+ }
  void ownsConnectionAndStopsOnlyThroughThatBackend(){
   std::atomic<int> opens=0,says=0,cancels=0,closes=0;std::atomic<bool> offMain=false;
   {SpeechOutput speech({[&]{++opens;offMain=QThread::currentThread()!=QCoreApplication::instance()->thread();return true;},

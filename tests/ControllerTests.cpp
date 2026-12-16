@@ -5,6 +5,7 @@
 #include "Controller.h"
 #include "AppPaths.h"
 #include "ProfileStore.h"
+#include "PocketVoiceFixture.h"
 #include "GazeClock.h"
 #include "MagnifierGeometry.h"
 #include "KeyboardPack.h"
@@ -19,6 +20,11 @@
 #include <QSemaphore>
 #include <QStringListModel>
 #include <atomic>
+#ifdef _WIN32
+#include <qt_windows.h>
+#include <QOperatingSystemVersion>
+#include <QSettings>
+#endif
 namespace {
 class LocalImeEditor:public QObject {
  Q_OBJECT
@@ -83,6 +89,60 @@ class ControllerTests:public QObject {
   c.setProperty("layout",QVariantMap{{"layoutMode","canvas"},{"activateoverlappingkeys",true},{"keys",content}});
  }
 private slots:
+#ifdef GAZE_GRID_WINDOWS
+ void gameModeFollowsWindowsAccount(){
+  QSettings gameBar(appConfigDirectory()+"/gamebar.ini",QSettings::IniFormat);
+  gameBar.remove("AutoGameModeEnabled");gameBar.sync();
+  Controller c;
+  QVERIFY(c.gameMode());
+  QVERIFY(!gameBar.contains("AutoGameModeEnabled"));
+  c.setGameMode(false);
+  QCOMPARE(gameBar.value("AutoGameModeEnabled").toInt(),0);
+  QVERIFY(c.savePreferences());c.resetPreferences();
+  QVERIFY(!c.gameMode());
+  Controller signIn(true);
+  signIn.setGameMode(true);
+  QVERIFY(!c.gameMode());
+  c.setDesktopActive(false);c.setGameMode(true);
+  QVERIFY(!c.gameMode());
+  c.setDesktopActive(true);c.setGameMode(true);
+  QCOMPARE(gameBar.value("AutoGameModeEnabled").toInt(),1);
+ }
+ void windowsPerformanceSettings(){
+  QSettings graphics(appConfigDirectory()+"/graphics.ini",QSettings::IniFormat);
+  graphics.setValue("flags","AutoHDREnable=1;GpuPreference=1;");graphics.sync();
+  {
+   Controller c;
+   QCOMPARE(c.powerThrottling(),0);QCOMPARE(c.gpuPreference(),1);
+   c.setPowerThrottling(-1);c.setGpuPreference(3);
+   QCOMPARE(c.powerThrottling(),0);QCOMPARE(c.gpuPreference(),1);
+   for(int mode:{2,1}){
+    c.setPowerThrottling(mode);QCOMPARE(c.powerThrottling(),mode);
+    PROCESS_POWER_THROTTLING_STATE state{PROCESS_POWER_THROTTLING_CURRENT_VERSION};
+    if(!GetProcessInformation(GetCurrentProcess(),ProcessPowerThrottling,&state,sizeof(state))){
+     const auto error=GetLastError();
+     // Server 2022 supports setting the policy but rejects this query before Windows build 22621.
+     QVERIFY2(error==ERROR_INVALID_PARAMETER&&QOperatingSystemVersion::current().microVersion()<22621,
+              qPrintable(QString("Power throttling query failed (Windows error %1)").arg(error)));
+     continue;
+    }
+    QVERIFY(state.ControlMask&PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
+    QCOMPARE(bool(state.StateMask&PROCESS_POWER_THROTTLING_EXECUTION_SPEED),mode==2);
+   }
+   c.setGpuPreference(2);
+   QCOMPARE(graphics.value("flags").toString(),QString("AutoHDREnable=1;GpuPreference=1;"));
+   graphics.setValue("flags","AutoHDREnable=0;GpuPreference=1;");graphics.sync();
+   QVERIFY(c.savePreferences());
+   QCOMPARE(graphics.value("flags").toString(),QString("GpuPreference=2;AutoHDREnable=0;"));
+  }
+  {
+   Controller c;QCOMPARE(c.powerThrottling(),1);QCOMPARE(c.gpuPreference(),2);
+   c.resetPreferences();QCOMPARE(c.powerThrottling(),0);QCOMPARE(c.gpuPreference(),0);
+   QCOMPARE(graphics.value("flags").toString(),QString("AutoHDREnable=0;"));
+  }
+  Controller restored;QCOMPARE(restored.powerThrottling(),0);QCOMPARE(restored.gpuPreference(),0);
+ }
+#endif
  void keyboardCachePreferencePersists(){
   {Controller c;c.resetPreferences();QVERIFY(!c.cacheKeyboards());c.setCacheKeyboards(true);QVERIFY(c.cacheKeyboards());QVERIFY(c.savePreferences());}
   {Controller c;QVERIFY(c.cacheKeyboards());c.resetPreferences();QVERIFY(!c.cacheKeyboards());QVERIFY(c.savePreferences());}
@@ -300,6 +360,61 @@ private slots:
   auto values=ProfileStore::defaults();values.remove("underlineTypedText");QVERIFY(ProfileStore::valid(values));
   values["underlineTypedText"]="true";QVERIFY(!ProfileStore::valid(values));
  }
+ void releaseHeldKeysForPredictionsPersists(){
+  Controller c;c.resetPreferences();QVERIFY(!c.property("releaseHeldKeysForPredictions").toBool());
+  c.setProperty("releaseHeldKeysForPredictions",true);QVERIFY(c.savePreferences());
+  {Controller restored;QVERIFY(restored.property("releaseHeldKeysForPredictions").toBool());}
+  c.resetPreferences();QVERIFY(!c.property("releaseHeldKeysForPredictions").toBool());QVERIFY(c.savePreferences());
+  auto values=ProfileStore::defaults();values.remove("releaseHeldKeysForPredictions");QVERIFY(ProfileStore::valid(values));
+  values["releaseHeldKeysForPredictions"]="true";QVERIFY(!ProfileStore::valid(values));
+ }
+ void predictionsWithHeldKeysRespectSetting(){
+  for(bool enabled:{false,true})for(const QString name:{"LSHIFT","LCONTROL","A","LEFT","BACK"}){
+   Controller c;c.resetPreferences();c.openLayout("keyboard-conversation-bottom",false);c.setProperty("paused",false);
+   c.setProperty("releaseHeldKeysForPredictions",enabled);
+   QVERIFY(c.setScratchpadText("thank y"));
+   QVERIFY(c.executeCommands({QVariantMap{{"tag","KeyToggle"},{"text",name}}}));QTRY_VERIFY(!c.executingCommands());
+   c.clickCommand(c.suggestionPrefix()+"0");QTRY_VERIFY(!c.executingCommands());
+   QCOMPARE(c.property("scratchpad").toString(),enabled?QString("thank you "):QString("thank y"));
+   if(name=="LSHIFT"||name=="LCONTROL")QCOMPARE(c.modifierStates()[name].toString(),QString("locked"));
+   c.togglePause();
+  }
+ }
+ void nativePredictionsReleaseKeysAndRejectStaleTargets(){
+  for(bool stale:{false,true}){
+   Controller c;c.resetPreferences();c.setBestEffortPredictionOnly(false);c.setProperty("paused",false);
+   c.setProperty("releaseHeldKeysForPredictions",true);
+   int replacements=0;
+   c.configureInputMethod([](QString){return true;},[](QString,bool){return true;});
+   c.inputContextChanged(true,false);
+   // Use local key ownership without requiring desktop authorization in tests.
+   c.openLayout("keyboard-conversation-bottom",false);
+   QVERIFY(c.executeCommands({QVariantMap{{"tag","KeyToggle"},{"text","LCONTROL"}}}));QTRY_VERIFY(!c.executingCommands());
+   auto layout=c.property("layout").toMap();QVariantList keys;
+   for(const auto &key:layout["keys"].toList())if(key.toMap()["kind"]!="Scratchpad")keys<<key;
+   layout["keys"]=keys;c.setProperty("layout",layout);
+   DesktopTextContext context;context.supported=true;context.available=true;context.identity="field";context.before="thank y";
+   c.setDesktopContextProvider([&]{return context;});c.updateDesktopTextContext(context);
+   c.setDesktopCompletionProvider([&](const DesktopTextContext &,const QString &,const QString &,bool){
+    if(!c.heldKeys().isEmpty())return false;
+    ++replacements;return true;
+   });
+   const auto command=c.suggestionPrefix()+"0";
+   if(stale)context.identity="other-field";
+   c.clickCommand(command);QTRY_VERIFY(!c.executingCommands());
+   QCOMPARE(replacements,stale?0:1);QVERIFY(c.heldKeys().contains("LCONTROL"));
+   QCOMPARE(c.modifierStates()["LCONTROL"].toString(),QString("locked"));
+   c.togglePause();
+  }
+ }
+ void predictionConsumesLatchedModifierWhenEnabled(){
+  Controller c;c.resetPreferences();c.openLayout("keyboard-conversation-bottom",false);c.setProperty("paused",false);
+  c.setProperty("releaseHeldKeysForPredictions",true);QVERIFY(c.setScratchpadText("thank y"));
+  QVERIFY(c.executeCommands({QVariantMap{{"tag","Action"},{"text","LShift"}}}));QTRY_VERIFY(!c.executingCommands());
+  QCOMPARE(c.modifierStates()["LSHIFT"].toString(),QString("latched"));
+  c.clickCommand(c.suggestionPrefix()+"0");QTRY_VERIFY(!c.executingCommands());
+  QCOMPARE(c.property("scratchpad").toString(),QString("thank you "));QVERIFY(c.modifierStates().isEmpty());
+ }
  void predictionUnicodeModePersists(){
   Controller c;c.resetPreferences();QCOMPARE(c.predictionUnicodeMode(),QString("nonAscii"));
   c.setPredictionUnicodeMode("always");QVERIFY(c.savePreferences());
@@ -387,6 +502,22 @@ private slots:
    QCOMPARE(c.dwellDuration("suggest:0"),1200);
    c.resetPreferences();QVERIFY(c.groupDwellTimes().isEmpty());QCOMPARE(c.dwellDuration("suggest:0"),750);
   }
+ }
+ void pocketSpeechPreferencesAndVoiceManagement(){
+  ProfileStore store(appConfigDirectory()+"/profile.json");QString error;QVERIFY(store.save(ProfileStore::defaults(),error,true));
+  QTemporaryDir dir;QVERIFY(dir.isValid());const auto source=dir.filePath("Test voice.safetensors");QVERIFY(writePocketVoiceFixture(source));QString id;
+  {
+   Controller c;QCOMPARE(c.speechEngine(),QString("system"));c.setSpeechEngine("invalid");QCOMPARE(c.speechEngine(),QString("system"));
+   c.setSpeechEngine("pocket");c.setPocketRuntime("runtime path");c.setPocketModel("model path");
+   QVERIFY(c.importSpeechVoice(QUrl::fromLocalFile(source)));id=c.speechVoice();QVERIFY(!id.isEmpty());
+   QVERIFY(c.renameSpeechVoice("Alice"));QVERIFY(!c.importSpeechVoice(QUrl("https://example.com/voice.safetensors")));QVERIFY(c.savePreferences());
+  }
+  {
+   Controller c;QCOMPARE(c.speechEngine(),QString("pocket"));QCOMPARE(c.pocketRuntime(),QString("runtime path"));QCOMPARE(c.pocketModel(),QString("model path"));QCOMPARE(c.speechVoice(),id);
+   c.setSpeechVoice("../../outside");QCOMPARE(c.speechVoice(),id);QVERIFY(c.removeSpeechVoice());QVERIFY(c.speechVoice().isEmpty());c.resetPreferences();QCOMPARE(c.speechEngine(),QString("system"));QVERIFY(c.pocketRuntime().isEmpty());
+  }
+  auto values=ProfileStore::defaults();values["speechEngine"]="invalid";QVERIFY(!ProfileStore::valid(values));values["speechEngine"]="pocket";QVERIFY(ProfileStore::valid(values));values["speechVoice"]=42;QVERIFY(!ProfileStore::valid(values));
+  Controller restricted(true);restricted.setSpeechEngine("pocket");QCOMPARE(restricted.speechEngine(),QString("system"));QVERIFY(!restricted.importSpeechVoice(QUrl::fromLocalFile(source)));
  }
  void speechProfilesConfigureConversationAndPersist(){
   ProfileStore store(appConfigDirectory()+"/profile.json");QString error;
@@ -1285,6 +1416,30 @@ private slots:
   c.setProperty("suggestions",QStringList{});QCOMPARE(c.hover("suggest:0"),0.0);
  }
 
+ void hideKeyboardScreenshotLifecycle(){
+  Controller c;c.resetPreferences();
+  QVERIFY(!c.property("hideKeyboardWhenTakingScreenshots").toBool());
+  c.setProperty("hideKeyboardWhenTakingScreenshots",true);QVERIFY(c.savePreferences());
+  {Controller restored;QVERIFY(restored.property("hideKeyboardWhenTakingScreenshots").toBool());}
+  auto values=ProfileStore::defaults();values["hideKeyboardWhenTakingScreenshots"]="invalid";QVERIFY(!ProfileStore::valid(values));
+  int presses=0;bool hiddenAtPress=false;
+  c.configureInputMethod([](QString){return true;},[&](QString name,bool down){
+   if(name=="SYSRQ"&&down){++presses;hiddenAtPress=c.keyboardTemporarilyHidden();}return true;
+  });c.inputContextChanged(true,false);
+  const QVariantList action{QVariantMap{{"tag","Action"},{"text","PrintScreen"}}};
+  QVERIFY(c.executeCommands(action));QTRY_VERIFY(c.keyboardTemporarilyHidden());QCOMPARE(presses,0);
+  c.clickCommand("CancelTarget");QVERIFY(!c.keyboardTemporarilyHidden());
+  QTest::qWait(200);QCOMPARE(presses,0);
+  QVERIFY(c.executeCommands(action));QTRY_COMPARE(presses,1);QVERIFY(hiddenAtPress);
+  QTRY_VERIFY(!c.keyboardTemporarilyHidden());
+  c.setProperty("hideKeyboardWhenTakingScreenshots",false);
+  QVERIFY(c.executeCommands(action));QTRY_COMPARE(presses,2);QVERIFY(!hiddenAtPress);
+  c.setProperty("hideKeyboardWhenTakingScreenshots",true);
+  c.configureInputMethod([](QString){return true;},[](QString,bool){return false;});
+  QVERIFY(c.executeCommands(action));QTRY_VERIFY(c.keyboardTemporarilyHidden());
+  QTRY_VERIFY(!c.executingCommands());QVERIFY(!c.keyboardTemporarilyHidden());
+  c.resetPreferences();QVERIFY(c.savePreferences());
+ }
  void hideKeyboardMouseActionLifecycle(){
   Controller c;c.configureInputMethod([](QString){return true;},[](QString,bool){return true;});c.inputContextChanged(true,false);
   c.setProperty("hideKeyboardDuringMouseActions",true);QVERIFY(c.savePreferences());
@@ -1335,6 +1490,28 @@ private slots:
   {Controller c;QCOMPARE(c.property("gazeIndicatorSize").toInt(),42);QCOMPARE(c.property("gazeIndicatorOpacity").toInt(),65);QCOMPARE(c.property("gazeIndicatorColor").toString(),QString("#ff1234"));QVERIFY(c.property("gazeIndicatorMorph").toBool());c.resetPreferences();QCOMPARE(c.property("gazeIndicatorSize").toInt(),18);QCOMPARE(c.property("gazeIndicatorOpacity").toInt(),100);QCOMPARE(c.property("gazeIndicatorColor").toString(),QString("#00bfff"));QVERIFY(!c.property("gazeIndicatorMorph").toBool());}
  }
 
+ void minimizedStateRestoresLayoutAndGeometry(){
+  Controller c;c.openLayout("main-14x1-top",false);c.setKeyboardScale(120);c.setKeyboardHorizontalOffset(15);
+  c.openLayout("minimized-off-screen-top",false);QVERIFY(c.minimized());
+  QCOMPARE(c.property("layout").toMap()["verticaloffset"].toString(),QString("0"));
+  c.openLayout("minimized-off-screen-top",true); // Repeated minimize must not overwrite the return layout.
+  c.clickCommand("key:0");QTRY_VERIFY(!c.minimized());
+  QCOMPARE(c.property("layoutName").toString(),QString("main-14x1-top"));
+  QCOMPARE(c.keyboardScale(),120);QCOMPARE(c.keyboardHorizontalOffset(),15);
+ }
+ void stripPreferencesPersistAndValidate(){
+  {Controller c;c.setProperty("restoreControl","strip");c.setProperty("stripThickness",3);c.setProperty("restoreDwellArea",40);c.setProperty("restoreDwellMs",1000);QVERIFY(c.savePreferences());}
+  {Controller c;QCOMPARE(c.property("restoreControl").toString(),QString("strip"));QCOMPARE(c.property("stripThickness").toInt(),3);QCOMPARE(c.property("restoreDwellArea").toInt(),40);QCOMPARE(c.property("restoreDwellMs").toInt(),1000);
+   c.resetPreferences();QCOMPARE(c.property("restoreControl").toString(),QString("button"));QCOMPARE(c.property("stripThickness").toInt(),2);QCOMPARE(c.property("restoreDwellArea").toInt(),24);QCOMPARE(c.property("restoreDwellMs").toInt(),750);}
+  auto values=ProfileStore::defaults();
+  for(const auto &key:{"restoreControl","stripThickness","restoreDwellArea","restoreDwellMs"}){
+   auto invalid=values;invalid[key]="invalid";QVERIFY(!ProfileStore::valid(invalid));
+   values.remove(key);QVERIFY(ProfileStore::valid(values));
+  }
+  for(const auto &entry:QList<QPair<QString,int>>{{"stripThickness",0},{"stripThickness",17},{"restoreDwellArea",-1},{"restoreDwellArea",129},{"restoreDwellMs",249},{"restoreDwellMs",2501}}){
+   auto invalid=values;invalid[entry.first]=entry.second;QVERIFY(!ProfileStore::valid(invalid));
+  }
+ }
  void restoreDimensionsPersistAndMigrate(){
   {Controller c;c.setRestoreCorner(1);c.setRestoreWidth(96);c.setRestoreHeight(48);QVERIFY(c.savePreferences());}
   {Controller c;QCOMPARE(c.restoreCorner(),1);QCOMPARE(c.restoreWidth(),96);QCOMPARE(c.restoreHeight(),48);
@@ -1604,7 +1781,7 @@ private slots:
   QCOMPARE(output,QString("publicprivate"));QVERIFY(controller.property("scratchpad").toString().isEmpty());QVERIFY(controller.property("suggestions").toStringList().isEmpty());
   controller.inputContextChanged(false,true);QVERIFY(!controller.ready());
  }
- void nativePanelSwitchesTopAndBottomButRejectsOffsets(){
+ void nativePanelSwitchesTopBottomAndMinimizes(){
   Controller controller;controller.configureInputMethod([](QString){return true;},[](QString,bool){return true;});
   controller.openLayout("main-14x1-bottom",false);
   QVERIFY(controller.property("layout").toMap()["keys"].toList().front().toMap()["unavailableReason"].toString().isEmpty());
@@ -1615,8 +1792,9 @@ private slots:
   controller.openLayout("keyboard-alphabet-14x4-top",false);
   QCOMPARE(controller.property("layoutName").toString(),QString("keyboard-alphabet-14x4-top"));
   controller.openLayout("minimized-off-screen-top",false);
+  QVERIFY(controller.minimized());
+  controller.clickCommand("key:0");QTRY_VERIFY(!controller.minimized());
   QCOMPARE(controller.property("layoutName").toString(),QString("keyboard-alphabet-14x4-top"));
-  QVERIFY(controller.property("actionStatus").toString().contains("standalone mode"));
  }
  void corruptMappingsUseDefaultsAndPreserveSavedFile(){
   const auto path=appConfigDirectory();QVERIFY(QDir().mkpath(path));
@@ -1949,12 +2127,15 @@ private slots:
   for(int i=0;i<8;++i){controller.hover("CancelTarget");QTest::qWait(50);}
   QVERIFY(controller.executeCommands({}));
  }
- void displayChangePausesAndCancelsOutput(){
+ void displayChangePreservesPauseStateAndCancelsOutput(){
   Controller controller;
   QVERIFY(controller.executeCommands({QVariantMap{{"tag","Wait"},{"text","10000"}}}));
-  controller.displayChanged();QVERIFY(controller.property("paused").toBool());
+  controller.displayChanged();QVERIFY(!controller.property("paused").toBool());
+  QVERIFY(!controller.executingCommands());
   QVERIFY(controller.property("actionStatus").toString().contains("Display configuration changed"));
   QVERIFY(controller.executeCommands({}));
+  controller.togglePause();
+  controller.displayChanged();QVERIFY(controller.property("paused").toBool());
  }
  void inactiveDesktopCancelsCommandsAndRejectsInput(){
   Controller controller;controller.openLayout("keyboard-conversation-bottom",false);

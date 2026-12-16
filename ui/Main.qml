@@ -12,6 +12,8 @@ Window {
  // Keep the native surface translucent for its entire lifetime.
  color:"transparent"
  flags: Qt.FramelessWindowHint | (controller.scratchpadEditable?0:Qt.WindowDoesNotAcceptFocus) | Qt.WindowStaysOnTopHint
+ readonly property bool conversationOpen:visible&&controller.scratchpadEditable
+ onConversationOpenChanged:if(!conversationOpen)controller.restoreConversationFocus(root)
  property string hovered: ""
  property bool canvasDragging:false
  Loader {
@@ -70,12 +72,19 @@ Window {
  }
  property bool gazeEnabled: controller.gazeEnabled
  property bool gazeCheck: false
- readonly property bool restoreButtonEnabled:Qt.platform.os === "linux"
- property bool minimizedRecovery:restoreButtonEnabled&&controller.layoutName.startsWith("minimized-off-screen-")
+ readonly property bool minimizedRecovery:controller.minimized
+ readonly property bool edgeStrip:minimizedRecovery&&controller.restoreControl==="strip"
+ property bool restoreArmed:false
+ function inRestoreArea(px,py) {
+  const depth=controller.restoreDwellArea
+  return px>=0&&px<root.width&&py>=-depth&&py<root.height+depth
+ }
+ onEdgeStripChanged:restoreArmed=false
  property bool trackerConnected:controller.trackerConnected
  property bool desktopActive:controller.desktopActive
  onDesktopActiveChanged:{
   if(!desktopActive){
+   root.restoreArmed=false
    root.hovered="";root.progress=0;root.overlapProgress=({});root.targetProgress=0
    root.targetPointValid=false;root.gazeValid=false;root.gaze=Qt.point(-1,-1);root.canvasDragging=false
    keyboardGazeIndicator.resetMotion()
@@ -83,6 +92,7 @@ Window {
  }
  property bool usingGaze:desktopActive&&gazeEnabled&&trackerConnected
  onUsingGazeChanged:{
+  root.restoreArmed=false
   // Require fresh pointer motion after a gaze transition; stale hover must not
   // deflect a joystick again immediately after tracking loss.
   if(root.hovered.startsWith("key:")){
@@ -138,7 +148,10 @@ Window {
  onHitTestRevisionChanged:Qt.callLater(updateInputMask)
  readonly property string gazeTarget: {
   const revision=hitTestRevision
-  return usingGaze&&gazeValid ? keyAt(gaze.x*screenWidth-logicalX,gaze.y*screenHeight-logicalY) : ""
+  if(!usingGaze||!gazeValid)return ""
+  const px=gaze.x*screenWidth-logicalX,py=gaze.y*screenHeight-logicalY
+  if(edgeStrip)return restoreArmed&&inRestoreArea(px,py)?"key:0":""
+  return keyAt(px,py)
  }
  function styleOpacity(style,name) {
   const value=style&&style[name]!==undefined?Number(style[name]):1
@@ -179,8 +192,11 @@ Window {
  Connections {
   target:controller
   function onSettingsRequested(){if(controller.signInMode)return;settings.showNormal();settings.raise();settings.requestActivate()}
-  function onLayoutChanged(){root.hovered="";root.progress=0;root.pausedProgress=({});root.revealLayout()}
-  function onGazePoint(x,y,valid){keyboardGazeIndicator.updateMotion(x,y,valid);root.gazeValid=valid;root.gaze=Qt.point(x,y)}
+  function onLayoutChanged(){root.restoreArmed=false;root.hovered="";root.progress=0;root.pausedProgress=({});root.revealLayout()}
+  function onGeometryPreferencesChanged(){root.restoreArmed=false;controller.hover("");root.progress=0}
+  function onGazePoint(x,y,valid){
+   if(root.edgeStrip&&valid&&!root.inRestoreArea(x*root.screenWidth-root.logicalX,y*root.screenHeight-root.logicalY))root.restoreArmed=true
+   keyboardGazeIndicator.updateMotion(x,y,valid);root.gazeValid=valid;root.gaze=Qt.point(x,y)}
   function onChanged(){if(controller.keyboardTemporarilyHidden){root.hovered="";root.progress=0}if(!controller.targeting){root.targetProgress=0;root.targetPointValid=false}}
  }
  Timer {
@@ -340,6 +356,7 @@ Window {
    border.width:root.minimizedRecovery?0:1;border.color:root.keyboardBorder
    property bool active:enabled&&(root.overlapTargets.length>0?root.overlapTargets.indexOf(command)>=0:(root.usingGaze ? root.gazeTarget===command : root.hovered===command))
    Rectangle {anchors.fill:parent;color:root.dwellColor;opacity:key.active?0.18:0}
+   Rectangle {objectName:"stripDwellProgress";visible:root.edgeStrip;height:parent.height;width:parent.width*root.progress;color:root.dwellColor}
    Rectangle {
     anchors.fill:parent;anchors.margins:2
     visible:!key.heldStyle&&((key.sizeMoveKey&&controller.sizeMoveMode)||key.gamepadPressed||(key.magnifierKey&&controller.magnifierEnabled)||(key.sleepKey&&controller.paused)||(key.lookScrollKey&&controller.lookScrolling)||(key.magneticCursorKey&&controller.magneticCursor))
@@ -359,6 +376,7 @@ Window {
       committedText:controller.scratchpad;color:key.foreground
       readOnly:!controller.scratchpadEditable||controller.paused||!controller.desktopActive
       onCommittedTextEdited:value=>controller.setScratchpadText(value)
+      onPreparingInput:controller.captureConversationFocus(root)
       font.pixelSize:24*controller.scratchpadTextScale/100;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter
      }
     }
@@ -366,7 +384,7 @@ Window {
    Column {
     anchors.centerIn:parent;spacing:4
     opacity:key.foregroundOpacity
-    visible:key.modelData.kind==="DynamicKey"&&!key.unavailableReason
+    visible:key.modelData.kind==="DynamicKey"&&!key.unavailableReason&&!root.edgeStrip
     Image {
      anchors.horizontalCenter:parent.horizontalCenter
      // NoIcon is the pack's X symbol, not an instruction to hide the image.
@@ -589,7 +607,7 @@ Window {
   }
  }
  Window {
-  id:settings;onActiveChanged:if(active)controller.refreshWindowsStartup();objectName:"settingsWindow";visible:false;width:1100;height:800;title:"Settings";color:Kirigami.Theme.backgroundColor
+  id:settings;onActiveChanged:if(active)controller.refreshWindowsSettings();objectName:"settingsWindow";visible:false;width:1100;height:800;title:"Settings";color:Kirigami.Theme.backgroundColor
   minimumWidth:Math.min(760,root.screenWidth);minimumHeight:Math.min(500,root.screenHeight-60)
   ColorDialog {
    id:gazeColorDialog
@@ -834,6 +852,7 @@ Window {
        SettingSlider {label:"Long key labels";displayValue:controller.longLabelScale+"%";from:50;to:200;stepSize:5;value:controller.longLabelScale;onMoved:controller.longLabelScale=value}
        SettingSlider {label:"Click duration";displayValue:controller.clickDurationMs+" ms";from:0;to:250;stepSize:25;value:controller.clickDurationMs;onMoved:controller.clickDurationMs=Math.round(value/25)*25}
        SettingsCheckBox {text:"Temporarily hide keyboard during mouse actions";checked:controller.hideKeyboardDuringMouseActions;onToggled:controller.hideKeyboardDuringMouseActions=checked}
+       SettingsCheckBox {text:"Hide keyboard when taking screenshots";checked:controller.hideKeyboardWhenTakingScreenshots;onToggled:controller.hideKeyboardWhenTakingScreenshots=checked}
       }
      }
      SettingsCard {
@@ -860,16 +879,24 @@ Window {
       }
      }
      SettingsCard {
-      title:"Restore button";      visible:root.restoreButtonEnabled&&settingsCategory.currentIndex==1;Layout.fillWidth:true
+      title:"Minimize";visible:settingsCategory.currentIndex==1;Layout.fillWidth:true
       ColumnLayout {
        anchors.fill:parent;spacing:Kirigami.Units.largeSpacing
        RowLayout {
-        Desktop.Label {text:"Restore button corner"}
+        Desktop.Label {text:"Restore control"}
+        SettingsComboBox {objectName:"restoreControlSelector";model:["Button","Edge strip"];currentIndex:controller.restoreControl==="strip"?1:0;onActivated:controller.restoreControl=currentIndex===1?"strip":"button"}
+       }
+       SettingSlider {visible:controller.restoreControl==="strip";label:"Strip thickness";displayValue:controller.stripThickness+" px";from:1;to:16;stepSize:1;value:controller.stripThickness;onMoved:controller.stripThickness=value}
+       SettingSlider {visible:controller.restoreControl==="strip";label:"Dwell area";displayValue:controller.restoreDwellArea+" px";from:0;to:128;stepSize:1;value:controller.restoreDwellArea;onMoved:controller.restoreDwellArea=value}
+       SettingSlider {label:"Restore dwell";displayValue:controller.restoreDwellMs+" ms";from:250;to:2500;stepSize:50;value:controller.restoreDwellMs;onMoved:controller.restoreDwellMs=value}
+       RowLayout {
+        visible:controller.restoreControl!=="strip"
+        Desktop.Label {text:"Corner"}
         SettingsComboBox {model:["Top left","Top right","Bottom left","Bottom right"];currentIndex:controller.restoreCorner;onActivated:controller.restoreCorner=currentIndex}
        }
-       SettingSlider {label:"Restore button width";displayValue:controller.restoreWidth+" px";from:40;to:128;stepSize:8;value:controller.restoreWidth;onMoved:controller.restoreWidth=value}
-       SettingSlider {label:"Restore button height";displayValue:controller.restoreHeight+" px";from:40;to:128;stepSize:8;value:controller.restoreHeight;onMoved:controller.restoreHeight=value}
-       SettingSlider {label:"Restore button opacity";displayValue:controller.restoreOpacity+"%";from:10;to:100;stepSize:5;value:controller.restoreOpacity;onMoved:controller.restoreOpacity=value}
+       SettingSlider {visible:controller.restoreControl!=="strip";label:"Width";displayValue:controller.restoreWidth+" px";from:40;to:128;stepSize:8;value:controller.restoreWidth;onMoved:controller.restoreWidth=value}
+       SettingSlider {visible:controller.restoreControl!=="strip";label:"Height";displayValue:controller.restoreHeight+" px";from:40;to:128;stepSize:8;value:controller.restoreHeight;onMoved:controller.restoreHeight=value}
+       SettingSlider {label:"Opacity";displayValue:controller.restoreOpacity+"%";from:10;to:100;stepSize:5;value:controller.restoreOpacity;onMoved:controller.restoreOpacity=value}
       }
      }
      SettingsCard {
@@ -1076,6 +1103,7 @@ Window {
        }
        SettingsCheckBox {objectName:"underlineTypedTextCheckBox";text:"Underline best-effort prediction typed text";enabled:controller.predictionMode!=="off";checked:controller.underlineTypedText;onToggled:controller.underlineTypedText=checked}
        SettingsCheckBox {objectName:"suggestSentenceStartersToggle";text:"Suggest sentence starters when text is empty";enabled:controller.predictionMode!=="off";checked:controller.suggestSentenceStarters;onToggled:controller.suggestSentenceStarters=checked}
+       SettingsCheckBox {objectName:"releaseHeldKeysForPredictionsToggle";text:"Release held keys for predictions";enabled:controller.predictionMode!=="off";checked:controller.releaseHeldKeysForPredictions;onToggled:controller.releaseHeldKeysForPredictions=checked}
        SettingsCheckBox {objectName:"addSpaceAfterCompletionToggle";text:"Add a space after word completion";enabled:controller.predictionMode!=="off";checked:controller.addSpaceAfterCompletion;onToggled:controller.addSpaceAfterCompletion=checked}
        SettingsCheckBox {text:"Remove completion space before punctuation";enabled:controller.predictionMode!=="off"&&controller.addSpaceAfterCompletion;checked:controller.removeCompletionSpaceBeforePunctuation;onToggled:controller.removeCompletionSpaceBeforePunctuation=checked}
        SettingsCheckBox {objectName:"predictNextWordToggle";text:"Suggest the next word after a space";enabled:controller.predictionMode!=="off";checked:controller.predictNextWord;onToggled:controller.predictNextWord=checked}
@@ -1141,6 +1169,56 @@ Window {
       title:"Speech";      visible:settingsCategory.currentIndex==4;Layout.fillWidth:true
       ColumnLayout {
        anchors.fill:parent;spacing:Kirigami.Units.largeSpacing
+       Desktop.Label {text:"Engine"}
+       Desktop.ComboBox {
+        objectName:"speechEngine";Layout.fillWidth:true;model:["System","Pocket TTS"]
+        currentIndex:controller.speechEngine==="pocket"?1:0;Accessible.name:"Engine"
+        onActivated:controller.speechEngine=currentIndex===1?"pocket":"system"
+       }
+       ColumnLayout {
+        visible:controller.speechEngine==="pocket";Layout.fillWidth:true
+        Desktop.Label {text:"Runtime"}
+        RowLayout {
+         Layout.fillWidth:true
+         Desktop.TextField {Layout.fillWidth:true;text:controller.pocketRuntime;Accessible.name:"Runtime";onEditingFinished:controller.pocketRuntime=text}
+         SettingsButton {text:"Browse";onClicked:pocketRuntimeDialog.open()}
+        }
+        Desktop.Label {text:"Model"}
+        RowLayout {
+         Layout.fillWidth:true
+         Desktop.TextField {Layout.fillWidth:true;text:controller.pocketModel;Accessible.name:"Model";onEditingFinished:controller.pocketModel=text}
+         SettingsButton {text:"Browse";onClicked:pocketModelDialog.open()}
+        }
+        Desktop.Label {text:"Voice"}
+        Desktop.ComboBox {
+         objectName:"speechVoice";Layout.fillWidth:true;model:controller.speechVoices;textRole:"name";Accessible.name:"Voice"
+         currentIndex:{for(var i=0;i<controller.speechVoices.length;i++)if(controller.speechVoices[i].id===controller.speechVoice)return i;return -1}
+         onActivated:controller.speechVoice=controller.speechVoices[currentIndex].id
+        }
+        Flow {
+         Layout.fillWidth:true;spacing:8
+         SettingsButton {text:"Add voice";onClicked:pocketVoiceDialog.open()}
+         SettingsButton {text:"Preview";enabled:controller.speechVoice.length>0;onClicked:controller.previewSpeechVoice()}
+         SettingsButton {text:"Remove";enabled:controller.speechVoice.length>0;onClicked:controller.removeSpeechVoice()}
+        }
+        RowLayout {
+         Layout.fillWidth:true
+         Desktop.TextField {id:pocketVoiceName;Layout.fillWidth:true;placeholderText:"Voice name";Accessible.name:"Voice name"}
+         SettingsButton {text:"Rename";enabled:controller.speechVoice.length>0&&pocketVoiceName.text.trim().length>0;onClicked:if(controller.renameSpeechVoice(pocketVoiceName.text))pocketVoiceName.clear()}
+        }
+       }
+       FileDialog {
+        id:pocketVoiceDialog;title:"Add voice";nameFilters:["Pocket voices (*.safetensors)"]
+        onAccepted:controller.importSpeechVoice(selectedFile)
+       }
+       FileDialog {
+        id:pocketRuntimeDialog;title:"Pocket Runtime"
+        onAccepted:controller.choosePocketRuntime(selectedFile)
+       }
+       FileDialog {
+        id:pocketModelDialog;title:"Pocket Model";nameFilters:["Pocket models (*.yaml *.yml)"]
+        onAccepted:controller.choosePocketModel(selectedFile)
+       }
        Flow {Layout.fillWidth:true;spacing:8
         Tool {id:speakButton;text:"Speak";command:"Speak"}
         Tool {id:stopSpeechButton;text:"Stop speech";command:"StopSpeech"}
@@ -1231,6 +1309,30 @@ Window {
         }
        }
        Desktop.Label {text:Qt.platform.os==="windows"?"Applies immediately. Save preferences to keep this priority after restarting.":"Process priority settings are available on Windows.";wrapMode:Text.Wrap;Layout.fillWidth:true;opacity:0.6}
+       GridLayout {
+        visible:Qt.platform.os==="windows";columns:2;rowSpacing:Kirigami.Units.largeSpacing
+        Desktop.Label {text:"Power throttling"}
+        SettingsComboBox {
+         objectName:"powerThrottlingSelector";Accessible.name:"Power throttling"
+         Layout.preferredWidth:200
+         model:["Let Windows decide","Off","On"]
+         currentIndex:controller.powerThrottling
+         onActivated:controller.powerThrottling=currentIndex
+        }
+        Desktop.Label {text:"GPU preference"}
+        SettingsComboBox {
+         objectName:"gpuPreferenceSelector";Accessible.name:"GPU preference"
+         Layout.preferredWidth:200
+         model:["Let Windows decide","Power saving","High performance"]
+         currentIndex:controller.gpuPreference
+         onActivated:controller.gpuPreference=currentIndex
+        }
+       }
+       SettingsCheckBox {
+        objectName:"gameModeToggle";text:"Windows Game Mode";visible:Qt.platform.os==="windows"
+        checked:controller.gameMode
+        onToggled:controller.gameMode=checked
+       }
       }
      }
     }

@@ -1,5 +1,6 @@
 #ifdef _WIN32
 #include "WindowsSignIn.h"
+#include "WindowsGpuPreference.h"
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -26,6 +27,7 @@
 #include <QWindow>
 #include <QRegion>
 #include "ProfileStore.h"
+#include "PocketVoiceStore.h"
 #include <QTimer>
 #include <QSettings>
 #include <QDir>
@@ -45,6 +47,15 @@ bool bypassPlatformMappings(bool literal){
 }
 QVariantMap command(QString tag,QString value){return {{"tag",tag},{"text",value}};}
 QString configFile(const QString &name){auto dir=appConfigDirectory();QDir().mkpath(dir);return QDir(dir).filePath(name);}
+#ifdef _WIN32
+QSettings gameBarSettings(){
+#if defined(GAZE_GRID_LOCAL_TEST) || defined(GAZE_GRID_ISOLATED_TEST)
+ return QSettings(configFile("gamebar.ini"),QSettings::IniFormat);
+#else
+ return QSettings("HKEY_CURRENT_USER\\Software\\Microsoft\\GameBar",QSettings::Registry64Format);
+#endif
+}
+#endif
 QString learnedFile(const QString &language){return configFile(language=="eng"?QString("learned.json"):"learned-"+language+".json");}
 QString panelPlacementReason(const QVariantMap &layout){
 
@@ -114,11 +125,18 @@ Controller::Controller(bool signIn,const QJsonObject &signInProfile,TobiiInput *
  speechProfiles=profile.values.value("speechProfiles").toArray().toVariantList();
  if(speechProfiles.isEmpty())speechProfiles=ProfileStore::defaults()["speechProfiles"].toArray().toVariantList();
  speechProfileIndex=profile.values["activeSpeechProfile"].toInt(0);
+ if(!signInMode){
+  speechEngineValue=profile.values["speechEngine"].toString("system");
+  pocketRuntimeValue=profile.values["pocketRuntime"].toString();pocketModelValue=profile.values["pocketModel"].toString();
+  speechVoiceValue=profile.values["speechVoice"].toString();
+  if(speechEngineValue=="pocket")configureSpeech();
+ }
  setProcessPriority(profile.values["processPriority"].toInt(0));
  gazeEnabled=profile.values["gazeEnabled"].toBool(true);
  typedWordMode=profile.values["typedWordSuggestionMode"].toString("fallback");
  predictionModeValue=profile.values["predictionMode"].toString("context");
  bestEffortPredictionOnlyValue=profile.values["bestEffortPredictionOnly"].toBool(true);
+ releaseHeldKeysForPredictions=profile.values["releaseHeldKeysForPredictions"].toBool(false);
  underlineTypedText=profile.values["underlineTypedText"].toBool(false);
  predictionUnicodeModeValue=profile.values["predictionUnicodeMode"].toString("nonAscii");
  nextWordEnabled=profile.values["predictNextWord"].toBool(true);
@@ -170,6 +188,10 @@ Controller::Controller(bool signIn,const QJsonObject &signInProfile,TobiiInput *
  targetProgressOpacity=profile.values.value("targetProgressOpacity").toInt(100);
  targetProgressColor=profile.values.value("targetProgressColor").toString("#00bfff");
  targetDwellRadius=profile.values.value("targetDwellRadius").toInt(40);
+ restoreControl=profile.values.value("restoreControl").toString("button");
+ stripThickness=profile.values.value("stripThickness").toInt(2);
+ restoreDwellArea=profile.values.value("restoreDwellArea").toInt(24);
+ restoreDwellMs=profile.values.value("restoreDwellMs").toInt(750);
  restoreOpacity=profile.values.value("restoreOpacity").toInt(100);
  recoveryCorner=profile.values["restoreCorner"].toInt(2);
  recoveryWidth=profile.values.value("restoreWidth").toInt(profile.values.value("restoreSize").toInt(64));
@@ -187,6 +209,7 @@ Controller::Controller(bool signIn,const QJsonObject &signInProfile,TobiiInput *
  preserveTogglesBetweenLayouts=profile.values["preserveTogglesBetweenLayouts"].toBool();
  cycleModifiersOnHover=profile.values["cycleModifiersOnHover"].toBool();
  hideKeyboardDuringMouseActions=profile.values["hideKeyboardDuringMouseActions"].toBool();
+ hideKeyboardWhenTakingScreenshots=profile.values["hideKeyboardWhenTakingScreenshots"].toBool();
  gazeIndicatorMorph=profile.values["gazeIndicatorMorph"].toBool();
  millMouseSpeed=profile.values["millMouseSpeed"].toInt(0);
  millMouseResponse=profile.values["millMouseResponse"].toInt(0);
@@ -266,6 +289,21 @@ Controller::Controller(bool signIn,const QJsonObject &signInProfile,TobiiInput *
  runner.supportsPhysicalKey=[this](QString){return desktopActive&&portal.ready()&&(!systemKeyboard()||systemLayout.available());};
  connect(&gameController,&GameController::changed,this,&Controller::changed);
  connect(&gameController,&GameController::failed,this,[this](QString error){activeJoystick=-1;actionStatus=error;emit changed();});
+ screenshotRestoreTimer.setSingleShot(true);
+ connect(&screenshotRestoreTimer,&QTimer::timeout,this,[this]{screenshotKeyboardHidden=false;emit changed();});
+ runner.prepareCommand=[this](const QVariantMap &command){
+  if(!hideKeyboardWhenTakingScreenshots||runner.textOnly||command["tag"]!="Action"||KeyNames::functionKey(command["text"].toString())!="SYSRQ")return 0;
+  screenshotRestoreTimer.stop();
+  if(screenshotKeyboardHidden)return 0;
+  screenshotKeyboardHidden=true;emit changed();
+  // Give the desktop compositor time to remove the keyboard before key injection.
+  return 150;
+ };
+ connect(&runner,&ActionRunner::cancelled,this,[this]{screenshotRestoreTimer.stop();screenshotKeyboardHidden=false;emit changed();});
+ connect(&runner,&ActionRunner::finished,this,[this]{
+  // Leave time for the OS to process Print Screen and capture its initial frame.
+  if(screenshotKeyboardHidden)screenshotRestoreTimer.start(500);
+ });
  runner.performAction=[this](QString action){return performAction(action);};
  runner.speakLabel=[this](QString label){if(desktopActive&&!sensitiveInput)speech.speak(label);};
  runner.supportsAction=ActionCatalog::supported;
@@ -316,6 +354,12 @@ Controller::Controller(bool signIn,const QJsonObject &signInProfile,TobiiInput *
   keyboardGeometry[start]=QJsonObject{{"keyboardScale",scalePercent},{"keyboardWidthScale",keyboardWidthScaleValue},{"keyboardHorizontalOffset",keyboardHorizontalOffsetValue},{"keyboardVerticalOffset",keyboardVerticalOffsetValue}};
  }
  openLayout(start,false);
+#ifdef _WIN32
+ if(!signInMode){
+  setPowerThrottling(profile.values["powerThrottling"].toInt());
+  gpuPreferenceValue=savedGpuPreference=WindowsGpuPreference::read(profileStatus);
+ }
+#endif
 }
 Controller::~Controller(){desktopActive=false;stopTracker();runner.cancel();endButtonHold();gameController.reset();activeJoystick=-1;pointer.cancel();portal.releaseAll();portal.close();
  if(signInMode)return;
@@ -484,7 +528,7 @@ void Controller::refreshKeyboardLabels(){
 }
 bool Controller::savePreferences(){
  if(signInMode)return false;
- QJsonObject values{{"cacheKeyboards",cacheKeyboards()},{"transitionDurationMs",transitionDurationMs},{"keyboardTransition",keyboardTransition},{"clickDurationMs",clickDurationMs},{"clampScrollGaze",clampScrollGaze},{"cancelScrollOffscreen",cancelScrollOffscreen},{"showScrollZones",showScrollZones},{"scrollZoneOpacity",scrollZoneOpacity},{"scrollZoneColor",scrollZoneColor},{"keyCycleModes",QJsonArray::fromStringList(keyCycleModesValue)},{"magneticMouseRelative",magneticMouseRelative},{"magneticTargetAssist",magneticTargetAssist},{"targetAssistMode",targetAssistMode},{"targetAssistEdgeRange",targetAssistEdgeRange},{"targetAssistEdgeInset",targetAssistEdgeInset},{"targetAssistStrength",targetAssistStrength},{"targetAssistRange",targetAssistRange},{"targetAssistRetention",targetAssistRetention},{"scrollSpeed",scrollSpeed},{"scrollDeadzone",scrollDeadzone},{"scrollAxis",scrollAxis},{"gazeEnabled",gazeEnabled},{"repeatIntervalMs",repeatIntervalMs},{"preserveTogglesBetweenLayouts",preserveTogglesBetweenLayouts},{"cycleModifiersOnHover",cycleModifiersOnHover},{"hideKeyboardDuringMouseActions",hideKeyboardDuringMouseActions},{"gazeIndicatorSize",gazeIndicatorSize},{"gazeIndicatorOpacity",gazeIndicatorOpacity},{"gazeIndicatorColor",gazeIndicatorColor},{"gazeIndicatorMorph",gazeIndicatorMorph},{"version",1},{"dwellMs",dwellMs},{"latchStyle",latchStyle},{"lockStyle",lockStyle},{"dwellIndicatorStyle",dwellIndicatorStyle},{"literal",literal},{"learning",learning},{"typedWordSuggestionMode",typedWordMode},{"predictionMode",predictionModeValue},{"predictNextWord",nextWordEnabled},{"addSpaceAfterCompletion",completionSpaceEnabled},{"suggestSentenceStarters",sentenceStartersEnabled},{"startLayout",startupLayout},{"keyboardScale",scalePercent},{"keyboardWidthScale",keyboardWidthScaleValue},{"keyboardHorizontalOffset",keyboardHorizontalOffsetValue},{"keyboardVerticalOffset",keyboardVerticalOffsetValue},{"keyboardTheme",keyboardTheme},{"shortLabelScale",shortLabelScale},{"longLabelScale",longLabelScale},{"magnifierRefreshHz",magnifierRefreshHz},{"magnifierZoom",magnifierZoom},{"magnifierEnabled",magnifierEnabled},{"progressiveZoom",progressiveZoom},{"zoomDurationMs",zoomDurationMs},{"targetDwellEnabled",targetDwellEnabled},{"targetStartDwellMs",targetStartDwellMs},{"targetConfirmDwellMs",targetConfirmDwellMs},{"targetProgressStyle",targetProgressStyle},{"targetProgressSize",targetProgressSize},{"targetProgressThickness",targetProgressThickness},{"targetProgressOpacity",targetProgressOpacity},{"targetProgressColor",targetProgressColor},{"targetDwellRadius",targetDwellRadius},{"rememberDesktop",rememberDesktop},{"millMouseSpeed",millMouseSpeed},{"millMouseResponse",millMouseResponse},{"millMouseAdaptive",millMouseAdaptive},{"millMouseJitterRadius",millMouseJitterRadius},{"millMouseSnap",millMouseSnap},{"millMouseSnapDistance",millMouseSnapDistance},{"millMouseCursorFeedback",millMouseCursorFeedback},{"gazeFilterType",filterType},{"gazeFilterGain",filterGain},{"gazeSaccadeDistance",saccadeDistance},{"gazeSmoothingLevel",smoothingLevel},{"smoothWhenChangingGazeTarget",smoothTargetChanges},{"restoreCorner",recoveryCorner},{"restoreWidth",recoveryWidth},{"restoreHeight",recoveryHeight},{"restoreOpacity",restoreOpacity}};
+ QJsonObject values{{"cacheKeyboards",cacheKeyboards()},{"transitionDurationMs",transitionDurationMs},{"keyboardTransition",keyboardTransition},{"clickDurationMs",clickDurationMs},{"clampScrollGaze",clampScrollGaze},{"cancelScrollOffscreen",cancelScrollOffscreen},{"showScrollZones",showScrollZones},{"scrollZoneOpacity",scrollZoneOpacity},{"scrollZoneColor",scrollZoneColor},{"keyCycleModes",QJsonArray::fromStringList(keyCycleModesValue)},{"magneticMouseRelative",magneticMouseRelative},{"magneticTargetAssist",magneticTargetAssist},{"targetAssistMode",targetAssistMode},{"targetAssistEdgeRange",targetAssistEdgeRange},{"targetAssistEdgeInset",targetAssistEdgeInset},{"targetAssistStrength",targetAssistStrength},{"targetAssistRange",targetAssistRange},{"targetAssistRetention",targetAssistRetention},{"scrollSpeed",scrollSpeed},{"scrollDeadzone",scrollDeadzone},{"scrollAxis",scrollAxis},{"gazeEnabled",gazeEnabled},{"repeatIntervalMs",repeatIntervalMs},{"preserveTogglesBetweenLayouts",preserveTogglesBetweenLayouts},{"cycleModifiersOnHover",cycleModifiersOnHover},{"hideKeyboardDuringMouseActions",hideKeyboardDuringMouseActions},{"hideKeyboardWhenTakingScreenshots",hideKeyboardWhenTakingScreenshots},{"gazeIndicatorSize",gazeIndicatorSize},{"gazeIndicatorOpacity",gazeIndicatorOpacity},{"gazeIndicatorColor",gazeIndicatorColor},{"gazeIndicatorMorph",gazeIndicatorMorph},{"version",1},{"dwellMs",dwellMs},{"latchStyle",latchStyle},{"lockStyle",lockStyle},{"dwellIndicatorStyle",dwellIndicatorStyle},{"literal",literal},{"learning",learning},{"typedWordSuggestionMode",typedWordMode},{"predictionMode",predictionModeValue},{"predictNextWord",nextWordEnabled},{"addSpaceAfterCompletion",completionSpaceEnabled},{"suggestSentenceStarters",sentenceStartersEnabled},{"startLayout",startupLayout},{"keyboardScale",scalePercent},{"keyboardWidthScale",keyboardWidthScaleValue},{"keyboardHorizontalOffset",keyboardHorizontalOffsetValue},{"keyboardVerticalOffset",keyboardVerticalOffsetValue},{"keyboardTheme",keyboardTheme},{"shortLabelScale",shortLabelScale},{"longLabelScale",longLabelScale},{"magnifierRefreshHz",magnifierRefreshHz},{"magnifierZoom",magnifierZoom},{"magnifierEnabled",magnifierEnabled},{"progressiveZoom",progressiveZoom},{"zoomDurationMs",zoomDurationMs},{"targetDwellEnabled",targetDwellEnabled},{"targetStartDwellMs",targetStartDwellMs},{"targetConfirmDwellMs",targetConfirmDwellMs},{"targetProgressStyle",targetProgressStyle},{"targetProgressSize",targetProgressSize},{"targetProgressThickness",targetProgressThickness},{"targetProgressOpacity",targetProgressOpacity},{"targetProgressColor",targetProgressColor},{"targetDwellRadius",targetDwellRadius},{"rememberDesktop",rememberDesktop},{"millMouseSpeed",millMouseSpeed},{"millMouseResponse",millMouseResponse},{"millMouseAdaptive",millMouseAdaptive},{"millMouseJitterRadius",millMouseJitterRadius},{"millMouseSnap",millMouseSnap},{"millMouseSnapDistance",millMouseSnapDistance},{"millMouseCursorFeedback",millMouseCursorFeedback},{"gazeFilterType",filterType},{"gazeFilterGain",filterGain},{"gazeSaccadeDistance",saccadeDistance},{"gazeSmoothingLevel",smoothingLevel},{"smoothWhenChangingGazeTarget",smoothTargetChanges},{"restoreControl",restoreControl},{"stripThickness",stripThickness},{"restoreDwellArea",restoreDwellArea},{"restoreDwellMs",restoreDwellMs},{"restoreCorner",recoveryCorner},{"restoreWidth",recoveryWidth},{"restoreHeight",recoveryHeight},{"restoreOpacity",restoreOpacity}};
  values["keyboardGeometry"]=keyboardGeometry;
  values["keyMode"]=keyModeValue;
  values["buttonMode"]=buttonModeValue;
@@ -492,12 +536,16 @@ bool Controller::savePreferences(){
  values["localImeLocale"]=wantedImeLocale;
  values["predictionLanguage"]=predictionLanguageValue;
  values["bestEffortPredictionOnly"]=bestEffortPredictionOnlyValue;
+ values["releaseHeldKeysForPredictions"]=releaseHeldKeysForPredictions;
  values["underlineTypedText"]=underlineTypedText;
  values["predictionUnicodeMode"]=predictionUnicodeModeValue;
  values["groupDwellTimes"]=QJsonObject::fromVariantMap(groupDwellValues);
  values["speechProfiles"]=QJsonArray::fromVariantList(speechProfiles);
  values["activeSpeechProfile"]=speechProfileIndex;
+ values["speechEngine"]=speechEngineValue;values["pocketRuntime"]=pocketRuntimeValue;
+ values["pocketModel"]=pocketModelValue;values["speechVoice"]=speechVoiceValue;
  values["processPriority"]=processPriorityValue;
+ values["powerThrottling"]=powerThrottlingValue;
  values["invalidGazeToleranceMs"]=gazeToleranceMs;
  values["dwellGraceMs"]=dwellGraceValue;
  values["showPausedDwellProgress"]=showPausedDwellProgress;
@@ -507,6 +555,7 @@ bool Controller::savePreferences(){
  values["clampGazeForKeyboard"]=clampGazeForKeyboard;
  values["clampGazeForPointSelection"]=clampGazeForPointSelection;
  QString error;bool ok=ProfileStore(configFile("profile.json")).save(values,error);
+ if(ok)ok=saveGpuPreference(error);
  profileStatus=ok?QString():error;emit changed();return ok;
 }
 bool Controller::cacheKeyboards()const{return KeyboardPack::cacheEnabled();}
@@ -521,6 +570,7 @@ void Controller::resetPreferences(){
  if(!ProfileStore(configFile("profile.json")).save(values,error,true)){profileStatus=error;emit changed();return;}
  if(!paused)togglePause();
  speechProfiles=values["speechProfiles"].toArray().toVariantList();speechProfileIndex=0;emit speechProfilesChanged();
+ speechEngineValue="system";pocketRuntimeValue.clear();pocketModelValue.clear();speechVoiceValue.clear();configureSpeech();
  setProcessPriority(0);
  setMagnifierEnabled(false);
  setGazeEnabled(values["gazeEnabled"].toBool());
@@ -536,6 +586,7 @@ void Controller::resetPreferences(){
  groupDwellValues.clear();
  setPredictionLanguage("eng");
  setBestEffortPredictionOnly(true);
+ releaseHeldKeysForPredictions=false;
  underlineTypedText=false;
  predictionUnicodeModeValue="nonAscii";
  dwellMs=values["dwellMs"].toInt();literal=false;learning=false;predictionModeValue="context";typedWordMode="fallback";nextWordEnabled=true;completionSpaceEnabled=true;sentenceStartersEnabled=true;backStack.clear();
@@ -546,11 +597,13 @@ void Controller::resetPreferences(){
  preserveTogglesBetweenLayouts=false;
  cycleModifiersOnHover=false;
  hideKeyboardDuringMouseActions=false;
+ hideKeyboardWhenTakingScreenshots=false;
  millMouseSpeed=0;millMouseResponse=0;millMouseAdaptive=true;millMouseJitterRadius=0;millMouseSnap=true;millMouseSnapDistance=50;millMouseCursorFeedback=true;targetAssistMode=0;targetAssistEdgeRange=2;targetAssistEdgeInset=1;
  clickDurationMs=0;magneticMouseRelative=false;magneticTargetAssist=false;targetAssistStrength=65;targetAssistRange=40;targetAssistRetention=8;
  scrollSpeed=100;scrollDeadzone=50;scrollAxis=0;clampScrollGaze=true;cancelScrollOffscreen=false;
  showScrollZones=false;scrollZoneOpacity=30;scrollZoneColor="#00bfff";
  gazeIndicatorSize=18;gazeIndicatorOpacity=100;gazeIndicatorColor="#00bfff";gazeIndicatorMorph=false;
+ restoreControl="button";stripThickness=2;restoreDwellArea=24;restoreDwellMs=750;
  setRestoreCorner(2);setRestoreWidth(64);setRestoreHeight(64);restoreOpacity=100;
  setKeyboardScale(100);setKeyboardWidthScale(100);setKeyboardHorizontalOffset(0);setKeyboardVerticalOffset(0);keyboardTheme="system";keyboardTransition="instant";transitionDurationMs=180;shortLabelScale=values["shortLabelScale"].toInt();longLabelScale=values["longLabelScale"].toInt();magnifierZoom=values["magnifierZoom"].toInt();setMagnifierRefreshHz(30);progressiveZoom=false;zoomDurationMs=1500;targetDwellEnabled=true;targetStartDwellMs=750;targetConfirmDwellMs=1000;targetDwellRadius=40;targetProgressStyle="ring";targetProgressSize=56;targetProgressThickness=5;targetProgressOpacity=100;targetProgressColor="#00bfff";rememberDesktop=false;
  setGazeFilterType(values["gazeFilterType"].toInt(0));
@@ -559,7 +612,11 @@ void Controller::resetPreferences(){
  setGazeSmoothingLevel(values["gazeSmoothingLevel"].toInt());setSmoothWhenChangingGazeTarget(false);gazeSmoothing.reset();millMouseSmoothing.reset();
  keyboardGeometry={};
  openLayout(values["startLayout"].toString(),false);
- profileStatus="Preferences reset. Input remains paused.";emit changed();
+ profileStatus="Preferences reset. Input remains paused.";
+ setPowerThrottling(0);
+ setGpuPreference(0);
+ if(!saveGpuPreference(error))profileStatus=error;
+ emit changed();
 }
 void Controller::setProcessPriority(int priority){
  if(priority<0||priority>2)return;
@@ -573,6 +630,36 @@ void Controller::setProcessPriority(int priority){
  if(priority!=0)return;
 #endif
  processPriorityValue=priority;emit changed();
+}
+void Controller::setPowerThrottling(int mode){
+ if(signInMode||mode<0||mode>2||mode==powerThrottlingValue)return;
+#ifdef _WIN32
+ PROCESS_POWER_THROTTLING_STATE state{};
+ state.Version=PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+ // Zero control mask restores automatic scheduling. Off and On override execution speed.
+ if(mode!=0)state.ControlMask=PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+ if(mode==2)state.StateMask=PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+ if(!SetProcessInformation(GetCurrentProcess(),ProcessPowerThrottling,&state,sizeof(state))){
+  profileStatus=QString("Could not change power throttling (Windows error %1).").arg(GetLastError());
+  emit changed();return;
+ }
+ powerThrottlingValue=mode;emit changed();
+#endif
+}
+void Controller::setGpuPreference(int preference){
+#ifdef _WIN32
+ if(signInMode||preference<0||preference>2||preference==gpuPreferenceValue)return;
+ gpuPreferenceValue=preference;emit changed();
+#endif
+}
+bool Controller::saveGpuPreference(QString &error){
+#ifdef _WIN32
+ // Leave external graphics changes alone when saving unrelated preferences.
+ if(gpuPreferenceValue==savedGpuPreference)return true;
+ if(!WindowsGpuPreference::write(gpuPreferenceValue,error))return false;
+ savedGpuPreference=gpuPreferenceValue;
+#endif
+ return true;
 }
 void Controller::setRestoreCorner(int corner){
  corner=qBound(0,corner,3);if(corner==recoveryCorner)return;
@@ -745,9 +832,9 @@ void Controller::trackGaze(double x,double y,bool overDesktop){
  if(gazeEnabled&&!paused&&ready()&&gazeAge.isValid())pointer.follow({x,y},overDesktop);
 }
 void Controller::displayChanged(){
- if(!paused)togglePause();else{runner.cancel();endButtonHold();gameController.reset();activeJoystick=-1;pointer.cancel();dwell.reset();}
+ localInput.cancelComposition();runner.cancel();endButtonHold();gameController.reset();activeJoystick=-1;portal.releaseAll();pointer.cancel();dwell.reset();
  gazeAge.invalidate();gazeSmoothing.reset();millMouseSmoothing.reset();emit gazePoint(0,0,false);
- actionStatus="Display configuration changed. Check tracker calibration and resume when ready.";emit changed();
+ actionStatus="Display configuration changed.";emit changed();
 }
 bool Controller::isSleepKey(const QString &key) const{
  if(!key.startsWith("key:"))return false;
@@ -777,6 +864,7 @@ void Controller::setGroupDwellTime(QString group,int milliseconds){
  groupDwellValues[group]=milliseconds;dwell.reset();clearOverlap();emit changed();
 }
 int Controller::dwellDuration(QString target)const{
+ if(minimizedValue&&target=="key:0")return restoreDwellMs;
  if(target.startsWith("suggest:")||target.startsWith("ime:"))return groupDwellValues.value("Predictions",dwellMs).toInt();
  if(target.startsWith("key:")){
   bool ok=false;const int index=target.mid(4).toInt(&ok);const auto keys=layout["keys"].toList();
@@ -993,45 +1081,58 @@ void Controller::activate(QString key){
    target=target.section(':',1);
   }
   bool valid=false;int i=target.toInt(&valid);if(!valid||i<0||i>=suggestions.size()||suggestions[i].trimmed().isEmpty()||(!runner.textOnly&&!ready()))return;
-  if(!runner.heldKeys().isEmpty()){actionStatus="Release held keys before accepting a suggestion";emit changed();return;}
+  if(!releaseHeldKeysForPredictions&&!runner.heldKeys().isEmpty()){actionStatus="Release held keys before accepting a suggestion";emit changed();return;}
   if(showingImeCandidates())return;
   if(!hasScratchpad()&&desktopContextProvider){
    const auto current=predictionDesktopContext(desktopContextProvider());
    if(current.readFailed)return;
    if(current!=externalContext){updateDesktopTextContext(current);return;}
   }
+  if(runner.busy())return;
   const auto word=suggestions[i];
-  if(!hasScratchpad()&&desktopCompletionProvider&&externalContext.available){
-   if(runner.busy())return;
-   const auto expected=externalContext;
-   const auto edit=PredictionLanguage::edit(expected.before,expected.after,word,predictionLanguageValue,completionSpaceEnabled);
-   const bool accepted=edit.valid&&desktopCompletionProvider(expected,word,predictionLanguageValue,completionSpaceEnabled);
-   if(accepted&&learning&&!externalContext.privateField&&!WordPrediction::characterLanguage(predictionLanguageValue))
-    for(const auto &token:PredictionLanguage::tokens(word,predictionLanguageValue))frequencies[token]=qMin(1000000,frequencies.value(token)+1);
-   if(desktopContextProvider)updateDesktopTextContext(desktopContextProvider());
-   if(accepted&&edit.text.endsWith(' ')&&PredictionLanguage::atLineEnd(expected.after.mid(edit.removeAfter)))
-    completionSpaceContext=expected.before.left(expected.before.size()-edit.removeBefore)+edit.text;
-   return;
-  }
-  if(scratchpadEditable()&&localInput.attached()){
-   QString document;int cursor=0;
-   if(!localInput.predictionContext(document,cursor))return;
-   if(runner.busy())return;
-   if(!localInput.complete(word,predictionLanguageValue,completionSpaceEnabled,document,cursor))actionStatus=localInput.error();
-   else if(cursor==document.size()&&localInput.atEnd()&&scratchpad.endsWith(' '))completionSpaceContext=scratchpad;
-   updateSuggestions();return;
-  }
-  const auto edit=PredictionLanguage::edit(predictionText(),!hasScratchpad()&&externalContext.available?externalContext.after:QString(),word,predictionLanguageValue,completionSpaceEnabled);
-  if(!edit.valid)return;
-  const auto recase=predictionText().right(edit.removeBefore);
-  int removePrefix=0,removeSuffix=0;QTextBoundaryFinder boundaries(QTextBoundaryFinder::Grapheme,recase);
-  while(boundaries.toNextBoundary()>0)++removePrefix;
-  QTextBoundaryFinder suffixBoundaries(QTextBoundaryFinder::Grapheme,externalContext.after.left(edit.removeAfter));
-  while(suffixBoundaries.toNextBoundary()>0)++removeSuffix;
-  const auto text=edit.text;const bool space=text.endsWith(' ');
-  if(text.isEmpty())return;
-  auto completion=command("Text",text);completion["literalCompletion"]=!nativeMode;completion["alwaysUnicode"]=predictionUnicodeModeValue=="always";completion["removePrefix"]=removePrefix;completion["removeSuffix"]=removeSuffix;
-  if(runner.start({completion}))pendingCompletionText=space?QString(removePrefix,'\b')+text:QString();
+  const auto accept=[&]() -> bool {
+   if(!hasScratchpad()&&desktopContextProvider){
+    const auto current=predictionDesktopContext(desktopContextProvider());
+    if(current.readFailed)return false;
+    if(current!=externalContext){updateDesktopTextContext(current);return false;}
+   }
+   if(!hasScratchpad()&&desktopCompletionProvider&&externalContext.available){
+    if(runner.busy())return false;
+    const auto expected=externalContext;
+    const auto edit=PredictionLanguage::edit(expected.before,expected.after,word,predictionLanguageValue,completionSpaceEnabled);
+    const bool accepted=edit.valid&&desktopCompletionProvider(expected,word,predictionLanguageValue,completionSpaceEnabled);
+    if(accepted&&learning&&!externalContext.privateField&&!WordPrediction::characterLanguage(predictionLanguageValue))
+     for(const auto &token:PredictionLanguage::tokens(word,predictionLanguageValue))frequencies[token]=qMin(1000000,frequencies.value(token)+1);
+    if(desktopContextProvider)updateDesktopTextContext(desktopContextProvider());
+    if(accepted&&edit.text.endsWith(' ')&&PredictionLanguage::atLineEnd(expected.after.mid(edit.removeAfter)))
+     completionSpaceContext=expected.before.left(expected.before.size()-edit.removeBefore)+edit.text;
+    return accepted;
+   }
+   if(scratchpadEditable()&&localInput.attached()){
+    QString document;int cursor=0;
+    if(!localInput.predictionContext(document,cursor))return false;
+    if(runner.busy())return false;
+    const bool accepted=localInput.complete(word,predictionLanguageValue,completionSpaceEnabled,document,cursor);
+    if(!accepted)actionStatus=localInput.error();
+    else if(cursor==document.size()&&localInput.atEnd()&&scratchpad.endsWith(' '))completionSpaceContext=scratchpad;
+    updateSuggestions();return accepted;
+   }
+   const auto edit=PredictionLanguage::edit(predictionText(),!hasScratchpad()&&externalContext.available?externalContext.after:QString(),word,predictionLanguageValue,completionSpaceEnabled);
+   if(!edit.valid)return false;
+   const auto recase=predictionText().right(edit.removeBefore);
+   int removePrefix=0,removeSuffix=0;QTextBoundaryFinder boundaries(QTextBoundaryFinder::Grapheme,recase);
+   while(boundaries.toNextBoundary()>0)++removePrefix;
+   QTextBoundaryFinder suffixBoundaries(QTextBoundaryFinder::Grapheme,externalContext.after.left(edit.removeAfter));
+   while(suffixBoundaries.toNextBoundary()>0)++removeSuffix;
+   const auto text=edit.text;const bool space=text.endsWith(' ');
+   if(text.isEmpty())return false;
+   auto completion=command("Text",text);completion["literalCompletion"]=!nativeMode;completion["alwaysUnicode"]=predictionUnicodeModeValue=="always";completion["removePrefix"]=removePrefix;completion["removeSuffix"]=removeSuffix;
+   const bool accepted=runner.start({completion});
+   if(accepted)pendingCompletionText=space?QString(removePrefix,'\b')+text:QString();
+   return accepted;
+  };
+  if(releaseHeldKeysForPredictions)runner.completeWithReleasedKeys(accept);
+  else accept();
   return;
  }
  if(!key.startsWith("key:"))return;
@@ -1058,11 +1159,23 @@ void Controller::activate(QString key){
 }
 void Controller::openLayout(QString name,bool backReturnsHere){
  if(name.endsWith(".xml"))name.chop(4);
- if(!layoutNames.contains(name)){actionStatus="Unknown keyboard: "+name;emit changed();return;}
+ const bool minimizing=name=="minimized-off-screen-top"||name=="minimized-off-screen-bottom";
+ if(minimizing&&minimizedValue)return;
+ if(!minimizing&&!layoutNames.contains(name)){actionStatus="Unknown keyboard: "+name;emit changed();return;}
  const auto sourcePath=QDir(keyboardPackDirectory()).filePath(name+".xml");
  QByteArray sourceBytes;
- auto compiled=KeyboardLayout::fromXml(KeyboardPack::load(sourcePath,&sourceBytes));
+ // Compatibility names select a built-in restore surface, independent of XML offsets.
+ const QVariantMap restoreKey{{"kind","DynamicKey"},{"col",0},{"row",0},{"width",1},{"height",1},
+  {"label",""},{"symbol",""},{"style",QVariantMap{}},
+  {"commands",QVariantList{command("Action","BackFromKeyboard")}}};
+ auto compiled=minimizing?QVariantMap{{"cols",1},{"rows",1},{"layoutMode","grid"},
+  {"position",name.endsWith("-top")?"Top":"Bottom"},{"keys",QVariantList{restoreKey}}}
+  :KeyboardLayout::fromXml(KeyboardPack::load(sourcePath,&sourceBytes));
  if(compiled.contains("error")){actionStatus=compiled["error"].toString();emit changed();return;}
+ if(minimizing){
+  compiled["verticaloffset"]="0";compiled["horizontaloffset"]="0";
+  compiled["width"]="100%";compiled["height"]="10%";
+ }
  if(nativeMode){
   const auto reason=panelPlacementReason(compiled);
   if(!reason.isEmpty()){actionStatus=reason;emit changed();return;}
@@ -1072,6 +1185,7 @@ void Controller::openLayout(QString name,bool backReturnsHere){
    for(const auto &entry:key["commands"].toList()){
     const auto command=entry.toMap();if(command["tag"]!="ChangeKeyboard")continue;
     auto destination=command["text"].toString().trimmed();if(destination.endsWith(".xml"))destination.chop(4);
+    if(destination=="minimized-off-screen-top"||destination=="minimized-off-screen-bottom")continue;
     if(!layoutNames.contains(destination))continue;
     const auto target=KeyboardLayout::fromXml(KeyboardPack::load(QDir(keyboardPackDirectory()).filePath(destination+".xml")));
     if(target.contains("error"))continue;
@@ -1083,16 +1197,18 @@ void Controller::openLayout(QString name,bool backReturnsHere){
   compiled["keys"]=keys;
  }
  const bool textOnly=compiled["simulatekeystrokes"].toString().compare("false",Qt::CaseInsensitive)==0;
+ // Save focus before changing the native window's focus flags.
+ if(textOnly&&!runner.textOnly&&!nativeMode&&desktopActive)conversationFocus.capture();
  const bool preserve=preserveTogglesBetweenLayouts&&!textOnly&&!runner.textOnly;
  localInput.cancelComposition();runner.cancel(textOnly==runner.textOnly,preserve);endButtonHold();gameController.reset(preserve);activeJoystick=-1;runner.textOnly=textOnly;runner.capsLock=false;pointer.cancel();dwell.reset();
- if(backReturnsHere&&!layoutName.isEmpty()&&layoutName!=name){backStack<<layoutName;if(backStack.size()>64)backStack.removeFirst();}
+ if((backReturnsHere||minimizing)&&!layoutName.isEmpty()&&layoutName!=name){backStack<<layoutName;if(backStack.size()>64)backStack.removeFirst();}
  canvasSourcePath=sourcePath;canvasSource=sourceBytes;
  saveCanvasChanges=!signInMode&&compiled["persistkeygeometry"].toString().compare("true",Qt::CaseInsensitive)==0;canvasSaveStatus.clear();
  // Toolbars and other hidden layouts must not replace the startup keyboard.
  // The built-in default is allowed even though its XML hides it from the menu.
  if(menuLayoutNames.contains(name)||name==ProfileStore::defaults()["startLayout"].toString())startupLayout=name;
  layoutTransitionDirection=backReturnsHere?1:-1;
- resetCanvasPlacement();canvasEditMode.clear();sizeMoveMode=false;layout=compiled;layoutName=name;
+ resetCanvasPlacement();canvasEditMode.clear();sizeMoveMode=false;minimizedValue=minimizing;layout=compiled;layoutName=name;
  const auto geometry=keyboardGeometry.value(name).toObject();
  scalePercent=geometry["keyboardScale"].toInt(100);
  keyboardWidthScaleValue=geometry["keyboardWidthScale"].toInt(100);
@@ -1301,6 +1417,12 @@ bool Controller::setScratchpadText(const QString &text){
  if(completion&&text.endsWith(' '))completionSpaceContext=text;
  updateSuggestions();return true;
 }
+void Controller::captureConversationFocus(QObject *window){
+ if(qobject_cast<QWindow*>(window)&&scratchpadEditable()&&desktopActive)conversationFocus.capture();
+}
+void Controller::restoreConversationFocus(QObject *window){
+ if(auto keyboard=qobject_cast<QWindow*>(window))conversationFocus.restore(quintptr(keyboard->winId()));
+}
 void Controller::attachScratchpad(QObject *editor){
  if(!editor||!editor->property("committedText").isValid())return;
  for(const auto &connection:editorConnections)disconnect(connection);editorConnections.clear();
@@ -1482,6 +1604,43 @@ void Controller::updateSuggestions(){
 void Controller::resetLearning(){if(signInMode)return;frequencies.clear();QFile::remove(learnedFile(predictionLanguageValue));updateSuggestions();}
 void Controller::speak(){if(desktopActive&&!sensitiveInput)speech.speak(scratchpad);}
 void Controller::stopSpeech(){speech.stop();}
+QVariantList Controller::speechVoices()const{return signInMode?QVariantList():PocketVoiceStore(configFile("pocket-voices")).voices();}
+void Controller::configureSpeech(){
+ speech.configure(speechEngineValue,pocketRuntimeValue,pocketModelValue,PocketVoiceStore(configFile("pocket-voices")).path(speechVoiceValue));
+}
+void Controller::setSpeechEngine(QString value){
+ if(signInMode||(value!="system"&&value!="pocket")||value==speechEngineValue)return;
+ speechEngineValue=value;configureSpeech();emit changed();
+}
+void Controller::setPocketRuntime(QString value){
+ if(signInMode||value==pocketRuntimeValue)return;pocketRuntimeValue=value;configureSpeech();emit changed();
+}
+void Controller::setPocketModel(QString value){
+ if(signInMode||value==pocketModelValue)return;pocketModelValue=value;configureSpeech();emit changed();
+}
+void Controller::setSpeechVoice(QString value){
+ if(signInMode||value==speechVoiceValue)return;
+ if(!value.isEmpty()&&PocketVoiceStore(configFile("pocket-voices")).path(value).isEmpty())return;
+ speechVoiceValue=value;configureSpeech();emit changed();
+}
+bool Controller::importSpeechVoice(const QUrl &source){
+ if(signInMode||!source.isLocalFile())return false;
+ QString error;const auto id=PocketVoiceStore(configFile("pocket-voices")).importVoice(source.toLocalFile(),error);
+ if(id.isEmpty()){actionStatus=error;emit changed();return false;}
+ speechVoiceValue=id;configureSpeech();actionStatus="Voice added; Preview checks model compatibility";emit changed();return true;
+}
+bool Controller::renameSpeechVoice(QString name){
+ if(signInMode)return false;QString error;
+ const bool ok=PocketVoiceStore(configFile("pocket-voices")).rename(speechVoiceValue,name,error);
+ actionStatus=ok?"Voice renamed":error;emit changed();return ok;
+}
+bool Controller::removeSpeechVoice(){
+ if(signInMode)return false;speech.stop();QString error;
+ const bool ok=PocketVoiceStore(configFile("pocket-voices")).remove(speechVoiceValue,error);
+ if(ok){speechVoiceValue.clear();configureSpeech();}
+ actionStatus=ok?"Voice removed":error;emit changed();return ok;
+}
+void Controller::previewSpeechVoice(){if(desktopActive&&!sensitiveInput)speech.speak("Hello. This is my voice in Gaze Grid.");}
 
 bool Controller::keyToggled(const QVariantList &commands)const{
  const auto resolved=ShortcutMappings::resolve(commands,mappingProfile,bypassPlatformMappings(literal));
@@ -1592,6 +1751,27 @@ bool Controller::saveCanvasGeometry(){
  emit changed();return saved;
 }
 
+// Game Mode belongs to the Windows user, so profile save and reset leave it alone.
+bool Controller::gameMode()const{
+#ifdef _WIN32
+ if(!signInMode)return gameBarSettings().value("AutoGameModeEnabled",1).toInt()==1;
+#endif
+ return false;
+}
+void Controller::setGameMode(bool enabled){
+#ifdef _WIN32
+ if(!signInMode&&desktopActive){
+  auto settings=gameBarSettings();
+  settings.setValue("AutoGameModeEnabled",enabled?1:0);
+  settings.sync();
+  if(settings.status()!=QSettings::NoError||gameMode()!=enabled){
+   profileStatus="Could not change Windows Game Mode.";
+   emit changed();
+  }
+ }
+ emit gameModeChanged();
+#endif
+}
 bool Controller::startsWithWindows()const{
 #ifdef _WIN32
  QSettings run("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",QSettings::Registry64Format);

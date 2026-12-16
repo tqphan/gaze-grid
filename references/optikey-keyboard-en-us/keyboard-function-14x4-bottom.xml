@@ -201,7 +201,6 @@
     </DynamicKey>
     <DynamicKey>
       <Symbol>CameraIcon</Symbol>
-      <ChangeKeyboard BackReturnsHere="true">minimized-off-screen-bottom</ChangeKeyboard>
       <Action>PrintScreen</Action>
       <KeyGroup>Functions</KeyGroup>
     </DynamicKey>
