@@ -356,7 +356,6 @@ Window {
    border.width:root.minimizedRecovery?0:1;border.color:root.keyboardBorder
    property bool active:enabled&&(root.overlapTargets.length>0?root.overlapTargets.indexOf(command)>=0:(root.usingGaze ? root.gazeTarget===command : root.hovered===command))
    Rectangle {anchors.fill:parent;color:root.dwellColor;opacity:key.active?0.18:0}
-   Rectangle {objectName:"stripDwellProgress";visible:root.edgeStrip;height:parent.height;width:parent.width*root.progress;color:root.dwellColor}
    Rectangle {
     anchors.fill:parent;anchors.margins:2
     visible:!key.heldStyle&&((key.sizeMoveKey&&controller.sizeMoveMode)||key.gamepadPressed||(key.magnifierKey&&controller.magnifierEnabled)||(key.sleepKey&&controller.paused)||(key.lookScrollKey&&controller.lookScrolling)||(key.magneticCursorKey&&controller.magneticCursor))
@@ -474,7 +473,12 @@ Window {
      }
     }
    }
-   DwellIndicator {anchors.fill:parent;progress:key.active?(root.overlapTargets.length>0?(root.overlapProgress[key.command]||0):root.progress):root.pausedAmount(key.command);style:controller.dwellIndicatorStyle;color:root.dwellColor}
+   DwellIndicator {
+    anchors.fill:parent
+    progress:key.active?(root.overlapTargets.length>0?(root.overlapProgress[key.command]||0):root.progress):root.pausedAmount(key.command)
+    style:root.edgeStrip?"center-bars":controller.dwellIndicatorStyle
+    color:root.dwellColor
+   }
    Rectangle {
     anchors.fill:parent;visible:controller.sizeMoveMode;color:"transparent"
     border.width:controller.sizeMoveSelection===key.index?5:2;border.color:root.dwellColor

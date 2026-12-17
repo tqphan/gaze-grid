@@ -44,7 +44,7 @@ With gaze input enabled, a connected eye tracker keeps gaze dwell active. Tracke
 
 ## Controls
 
-On Wayland, the standalone keyboard uses the overlay layer so it remains above fullscreen applications without taking keyboard focus. This includes top and bottom layouts and the minimized restore button. Experimental KWin input-method mode retains its native bottom input panel; its layer-shell layouts use the same overlay layer.
+On Wayland, the standalone keyboard uses the overlay layer so it remains above fullscreen applications without taking keyboard focus. This includes top and bottom layouts and both minimized restore controls. Experimental KWin input-method mode retains its native bottom input panel; its layer-shell layouts use the same overlay layer.
 
 - **Authorize** requests keyboard/pointer access through KDE's portal. The preferred backend is libei; unsupported EIS can use portal D-Bus methods in a separate session mode.
 - The imported XML keyboard opens directly. **Settings** honors XML menu visibility; enable **Include layouts hidden by the XML pack** to select any of the 29 layouts; navigation keys and **Home / recover** also change layouts. Geometry, symbols, key groups, ordered macros, modifier toggles, scratchpad text, dictionary suggestions and editable platform mappings have implementations. Full behavior and appearance parity remain unverified.
@@ -59,7 +59,7 @@ Standalone portal output uses US physical keycodes. Experimental KWin input-meth
 
 ## Preferences
 
-Preferences now use a versioned `profile.json` under the application configuration directory (`runtime/config/gaze-grid/gaze-grid/` with `run.sh`). In Settings, choose **Save preferences and startup keyboard** to persist dwell time, keyboard height, keyboard theme, literal-key mode, local-learning preference, and the last selected menu-visible keyboard (or the default alphabet keyboard). Hidden toolbars and minimized layouts do not replace the startup keyboard; previously saved hidden startup layouts fall back to the default alphabet keyboard. Settings → Keyboard → Appearance offers System, Midnight, Ocean, Forest, Warm Paper, and High Contrast keyboard themes. System follows the desktop light/dark theme. The settings interface follows the desktop theme. On Linux minimized recovery layouts use a borderless restore button flush with the selected screen corner. Its width, height, and opacity (10–100%) are configurable under Settings → Keyboard → Restore button. Changes take effect immediately; saving is explicit. **Reset preferences** restores defaults and leaves input paused. Reset does not delete learned words or shortcut mappings; learned words have their own reset control.
+Preferences now use a versioned `profile.json` under the application configuration directory (`runtime/config/gaze-grid/gaze-grid/` with `run.sh`). In Settings, choose **Save preferences and startup keyboard** to persist dwell time, keyboard height, keyboard theme, literal-key mode, local-learning preference, and the last selected menu-visible keyboard (or the default alphabet keyboard). Hidden toolbars and minimized layouts do not replace the startup keyboard; previously saved hidden startup layouts fall back to the default alphabet keyboard. Settings → Keyboard → Appearance offers System, Midnight, Ocean, Forest, Warm Paper, and High Contrast keyboard themes. System follows the desktop light/dark theme. The settings interface follows the desktop theme. Choose the edge strip or corner button under **Settings → Keyboard → Minimize**. Changes take effect immediately; saving is explicit. **Reset preferences** restores defaults and leaves input paused. Reset does not delete learned words or shortcut mappings; learned words have their own reset control.
 
 **Settings → Gaze & dwell → Invalid gaze tolerance** pauses dwell through brief tracking loss for 0–1000 ms. The default is 500 ms; 0 ms resets immediately. With a nonzero tolerance, keyboard and point-selection dwell retain their progress without activating while gaze is invalid. Valid gaze resumes dwell; changing the target restarts it, and exceeding the tolerance resets it. Tracker disconnection still resets immediately. Use **Save preferences and startup keyboard** to retain this setting.
 
@@ -106,13 +106,14 @@ pointer actions share one result. Unlike upstream's zero initialization, the
 first valid point seeds the estimate and history. Invalid tracking, display changes, and smoothing setting changes reset the filter.
 Tracking validity checks run before smoothing; timestamps and sample gaps alone do not invalidate gaze.
 
-When minimized in standalone mode, look at the **↗ restore button** for 750 ms
-to bring the keyboard back. Settings offers **Restore button corner** and
-**Restore button width** and **Restore button height** (40–128 logical pixels each). The default is 64 × 64 pixels at
-the bottom left, flush with the screen edges. Changes apply immediately;
-use Save preferences to retain them. The square stays fully on-screen and
-ignores reserved panel space so its displayed position matches gaze detection.
-Imported XML files are unchanged.
+By default, minimizing the keyboard leaves a 4 px strip at 100% opacity,
+centered on the top or bottom screen edge. The gaze area extends 128 px above
+and below the strip. Look away from that area first, then dwell in it for 750 ms to
+restore the keyboard. For mouse input, click or dwell on the visible strip.
+
+To use a corner button, choose **Settings → Keyboard → Minimize → Restore control → Button**.
+The button defaults to 64 × 64 px in the bottom left. You can change its corner,
+width, and height. Use **Save preferences** to keep your choices.
 
 Gaze indicator appearance is configurable in **Settings → Gaze & dwell**: diameter
 (4–120 px), opacity (5–100%), and a solid RGB color (`#RRGGBB`). The default is

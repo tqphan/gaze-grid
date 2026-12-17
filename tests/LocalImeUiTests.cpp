@@ -111,6 +111,28 @@ class LocalImeUiTests:public QObject {
   void stop(){window->setProperty("gazeValid",false);controller.hover("");}
  };
 private slots:
+ void edgeStripDwellGrowsFromCenter(){
+  View view;QVERIFY(view.window);
+  view.window->setProperty("gazeCheck",true);
+  QQmlProperty::write(view.window,"gazeEnabled",false);
+  view.controller.setProperty("dwellIndicatorStyle","bar");
+  view.controller.setProperty("restoreControl","strip");
+  view.window->resize(240,4);
+  for(const auto &layout:{"minimized-off-screen-bottom","minimized-off-screen-top"}){
+   view.controller.openLayout("main-14x1-bottom",false);
+   view.controller.openLayout(layout,true);
+   QCoreApplication::processEvents();
+   view.window->setProperty("hovered","key:0");
+   view.window->setProperty("progress",0.5);
+   const auto frame=view.window->grabWindow();
+   QVERIFY(!frame.isNull());
+   const auto pixel=[&](int eighth){return frame.pixelColor(frame.width()*eighth/8,frame.height()/2);};
+   QCOMPARE(pixel(1),pixel(7));
+   QCOMPARE(pixel(3),pixel(5));
+   QVERIFY(pixel(1)!=pixel(3));
+   QCOMPARE(view.controller.property("dwellIndicatorStyle").toString(),QString("bar"));
+  }
+ }
  void systemPerformanceChoices(){
   View view;QVERIFY(view.window);
   auto settings=view.window->findChild<QObject*>("settingsWindow");QVERIFY(settings);

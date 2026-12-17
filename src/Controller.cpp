@@ -188,14 +188,8 @@ Controller::Controller(bool signIn,const QJsonObject &signInProfile,TobiiInput *
  targetProgressOpacity=profile.values.value("targetProgressOpacity").toInt(100);
  targetProgressColor=profile.values.value("targetProgressColor").toString("#00bfff");
  targetDwellRadius=profile.values.value("targetDwellRadius").toInt(40);
- restoreControl=profile.values.value("restoreControl").toString("button");
- stripThickness=profile.values.value("stripThickness").toInt(2);
- restoreDwellArea=profile.values.value("restoreDwellArea").toInt(24);
- restoreDwellMs=profile.values.value("restoreDwellMs").toInt(750);
- restoreOpacity=profile.values.value("restoreOpacity").toInt(100);
- recoveryCorner=profile.values["restoreCorner"].toInt(2);
- recoveryWidth=profile.values.value("restoreWidth").toInt(profile.values.value("restoreSize").toInt(64));
- recoveryHeight=profile.values.value("restoreHeight").toInt(profile.values.value("restoreSize").toInt(64));
+ const auto defaultProfile=ProfileStore::defaults();
+ loadMinimizePreferences(defaultProfile,profile.values);
  rememberDesktop=profile.values["rememberDesktop"].toBool();
  gazeIndicatorSize=profile.values["gazeIndicatorSize"].toInt(18);
  gazeIndicatorOpacity=profile.values["gazeIndicatorOpacity"].toInt(100);
@@ -343,8 +337,8 @@ Controller::Controller(bool signIn,const QJsonObject &signInProfile,TobiiInput *
   if(gazeAge.isValid()&&gazeLossStarted)receiveGaze(0,0,false,0);
  });timer->start();
  auto start=profile.values["startLayout"].toString();
- if(!layoutNames.contains(start)){start=ProfileStore::defaults()["startLayout"].toString();profileStatus="Saved keyboard is unavailable. Opened the default keyboard.";}
- startupLayout=ProfileStore::defaults()["startLayout"].toString();
+ startupLayout=defaultProfile["startLayout"].toString();
+ if(!layoutNames.contains(start)){start=startupLayout;profileStatus="Saved keyboard is unavailable. Opened the default keyboard.";}
  if(!signInMode&&start!=startupLayout&&!menuLayoutNames.contains(start)){
   start=startupLayout;profileStatus="Saved startup keyboard is hidden. Opened the default keyboard.";
  }
@@ -355,8 +349,8 @@ Controller::Controller(bool signIn,const QJsonObject &signInProfile,TobiiInput *
  }
  openLayout(start,false);
 #ifdef _WIN32
+ applyPowerThrottling(profile.values["powerThrottling"].toInt());
  if(!signInMode){
-  setPowerThrottling(profile.values["powerThrottling"].toInt());
   gpuPreferenceValue=savedGpuPreference=WindowsGpuPreference::read(profileStatus);
  }
 #endif
@@ -526,8 +520,7 @@ void Controller::refreshKeyboardLabels(){
  });
  if(labels!=keyboardLabelValues){keyboardLabelValues=labels;emit keyboardLabelsChanged();}
 }
-bool Controller::savePreferences(){
- if(signInMode)return false;
+QJsonObject Controller::currentPreferences()const{
  QJsonObject values{{"cacheKeyboards",cacheKeyboards()},{"transitionDurationMs",transitionDurationMs},{"keyboardTransition",keyboardTransition},{"clickDurationMs",clickDurationMs},{"clampScrollGaze",clampScrollGaze},{"cancelScrollOffscreen",cancelScrollOffscreen},{"showScrollZones",showScrollZones},{"scrollZoneOpacity",scrollZoneOpacity},{"scrollZoneColor",scrollZoneColor},{"keyCycleModes",QJsonArray::fromStringList(keyCycleModesValue)},{"magneticMouseRelative",magneticMouseRelative},{"magneticTargetAssist",magneticTargetAssist},{"targetAssistMode",targetAssistMode},{"targetAssistEdgeRange",targetAssistEdgeRange},{"targetAssistEdgeInset",targetAssistEdgeInset},{"targetAssistStrength",targetAssistStrength},{"targetAssistRange",targetAssistRange},{"targetAssistRetention",targetAssistRetention},{"scrollSpeed",scrollSpeed},{"scrollDeadzone",scrollDeadzone},{"scrollAxis",scrollAxis},{"gazeEnabled",gazeEnabled},{"repeatIntervalMs",repeatIntervalMs},{"preserveTogglesBetweenLayouts",preserveTogglesBetweenLayouts},{"cycleModifiersOnHover",cycleModifiersOnHover},{"hideKeyboardDuringMouseActions",hideKeyboardDuringMouseActions},{"hideKeyboardWhenTakingScreenshots",hideKeyboardWhenTakingScreenshots},{"gazeIndicatorSize",gazeIndicatorSize},{"gazeIndicatorOpacity",gazeIndicatorOpacity},{"gazeIndicatorColor",gazeIndicatorColor},{"gazeIndicatorMorph",gazeIndicatorMorph},{"version",1},{"dwellMs",dwellMs},{"latchStyle",latchStyle},{"lockStyle",lockStyle},{"dwellIndicatorStyle",dwellIndicatorStyle},{"literal",literal},{"learning",learning},{"typedWordSuggestionMode",typedWordMode},{"predictionMode",predictionModeValue},{"predictNextWord",nextWordEnabled},{"addSpaceAfterCompletion",completionSpaceEnabled},{"suggestSentenceStarters",sentenceStartersEnabled},{"startLayout",startupLayout},{"keyboardScale",scalePercent},{"keyboardWidthScale",keyboardWidthScaleValue},{"keyboardHorizontalOffset",keyboardHorizontalOffsetValue},{"keyboardVerticalOffset",keyboardVerticalOffsetValue},{"keyboardTheme",keyboardTheme},{"shortLabelScale",shortLabelScale},{"longLabelScale",longLabelScale},{"magnifierRefreshHz",magnifierRefreshHz},{"magnifierZoom",magnifierZoom},{"magnifierEnabled",magnifierEnabled},{"progressiveZoom",progressiveZoom},{"zoomDurationMs",zoomDurationMs},{"targetDwellEnabled",targetDwellEnabled},{"targetStartDwellMs",targetStartDwellMs},{"targetConfirmDwellMs",targetConfirmDwellMs},{"targetProgressStyle",targetProgressStyle},{"targetProgressSize",targetProgressSize},{"targetProgressThickness",targetProgressThickness},{"targetProgressOpacity",targetProgressOpacity},{"targetProgressColor",targetProgressColor},{"targetDwellRadius",targetDwellRadius},{"rememberDesktop",rememberDesktop},{"millMouseSpeed",millMouseSpeed},{"millMouseResponse",millMouseResponse},{"millMouseAdaptive",millMouseAdaptive},{"millMouseJitterRadius",millMouseJitterRadius},{"millMouseSnap",millMouseSnap},{"millMouseSnapDistance",millMouseSnapDistance},{"millMouseCursorFeedback",millMouseCursorFeedback},{"gazeFilterType",filterType},{"gazeFilterGain",filterGain},{"gazeSaccadeDistance",saccadeDistance},{"gazeSmoothingLevel",smoothingLevel},{"smoothWhenChangingGazeTarget",smoothTargetChanges},{"restoreControl",restoreControl},{"stripThickness",stripThickness},{"restoreDwellArea",restoreDwellArea},{"restoreDwellMs",restoreDwellMs},{"restoreCorner",recoveryCorner},{"restoreWidth",recoveryWidth},{"restoreHeight",recoveryHeight},{"restoreOpacity",restoreOpacity}};
  values["keyboardGeometry"]=keyboardGeometry;
  values["keyMode"]=keyModeValue;
@@ -554,7 +547,11 @@ bool Controller::savePreferences(){
  values["removeCompletionSpaceBeforePunctuation"]=removeCompletionSpaceEnabled;
  values["clampGazeForKeyboard"]=clampGazeForKeyboard;
  values["clampGazeForPointSelection"]=clampGazeForPointSelection;
- QString error;bool ok=ProfileStore(configFile("profile.json")).save(values,error);
+ return values;
+}
+bool Controller::savePreferences(){
+ if(signInMode)return false;
+ QString error;bool ok=ProfileStore(configFile("profile.json")).save(currentPreferences(),error);
  if(ok)ok=saveGpuPreference(error);
  profileStatus=ok?QString():error;emit changed();return ok;
 }
@@ -603,8 +600,7 @@ void Controller::resetPreferences(){
  scrollSpeed=100;scrollDeadzone=50;scrollAxis=0;clampScrollGaze=true;cancelScrollOffscreen=false;
  showScrollZones=false;scrollZoneOpacity=30;scrollZoneColor="#00bfff";
  gazeIndicatorSize=18;gazeIndicatorOpacity=100;gazeIndicatorColor="#00bfff";gazeIndicatorMorph=false;
- restoreControl="button";stripThickness=2;restoreDwellArea=24;restoreDwellMs=750;
- setRestoreCorner(2);setRestoreWidth(64);setRestoreHeight(64);restoreOpacity=100;
+ loadMinimizePreferences(values);
  setKeyboardScale(100);setKeyboardWidthScale(100);setKeyboardHorizontalOffset(0);setKeyboardVerticalOffset(0);keyboardTheme="system";keyboardTransition="instant";transitionDurationMs=180;shortLabelScale=values["shortLabelScale"].toInt();longLabelScale=values["longLabelScale"].toInt();magnifierZoom=values["magnifierZoom"].toInt();setMagnifierRefreshHz(30);progressiveZoom=false;zoomDurationMs=1500;targetDwellEnabled=true;targetStartDwellMs=750;targetConfirmDwellMs=1000;targetDwellRadius=40;targetProgressStyle="ring";targetProgressSize=56;targetProgressThickness=5;targetProgressOpacity=100;targetProgressColor="#00bfff";rememberDesktop=false;
  setGazeFilterType(values["gazeFilterType"].toInt(0));
  setGazeFilterGain(values["gazeFilterGain"].toDouble(0.2));
@@ -632,7 +628,10 @@ void Controller::setProcessPriority(int priority){
  processPriorityValue=priority;emit changed();
 }
 void Controller::setPowerThrottling(int mode){
- if(signInMode||mode<0||mode>2||mode==powerThrottlingValue)return;
+ if(!signInMode)applyPowerThrottling(mode);
+}
+void Controller::applyPowerThrottling(int mode){
+ if(mode<0||mode>2||mode==powerThrottlingValue)return;
 #ifdef _WIN32
  PROCESS_POWER_THROTTLING_STATE state{};
  state.Version=PROCESS_POWER_THROTTLING_CURRENT_VERSION;
@@ -660,6 +659,21 @@ bool Controller::saveGpuPreference(QString &error){
  savedGpuPreference=gpuPreferenceValue;
 #endif
  return true;
+}
+void Controller::loadMinimizePreferences(const QJsonObject &defaults,const QJsonObject &saved){
+ const auto value=[&](const QString &key){
+  if(saved.contains(key))return saved.value(key);
+  if((key=="restoreWidth"||key=="restoreHeight")&&saved.contains("restoreSize"))return saved.value("restoreSize");
+  return defaults.value(key);
+ };
+ restoreControl=value("restoreControl").toString();
+ stripThickness=value("stripThickness").toInt();
+ restoreDwellArea=value("restoreDwellArea").toInt();
+ restoreDwellMs=value("restoreDwellMs").toInt();
+ restoreOpacity=value("restoreOpacity").toInt();
+ recoveryCorner=value("restoreCorner").toInt();
+ recoveryWidth=value("restoreWidth").toInt();
+ recoveryHeight=value("restoreHeight").toInt();
 }
 void Controller::setRestoreCorner(int corner){
  corner=qBound(0,corner,3);if(corner==recoveryCorner)return;
@@ -1806,40 +1820,29 @@ bool Controller::isSignInEnabled()const{
  return false;
 #endif
 }
-QJsonObject Controller::signInPreferences() const{
- QJsonObject values{{"keyboardGeometry",keyboardGeometry},{"groupDwellTimes",QJsonObject::fromVariantMap(groupDwellValues)},{"startLayout",layoutName},{"keyboardScale",scalePercent},{"keyboardWidthScale",keyboardWidthScaleValue},{"keyboardHorizontalOffset",keyboardHorizontalOffsetValue},{"keyboardVerticalOffset",keyboardVerticalOffsetValue},{"keyboardTheme",keyboardTheme},{"dwellMs",dwellMs},{"latchStyle",latchStyle},{"lockStyle",lockStyle},{"dwellIndicatorStyle",dwellIndicatorStyle},{"gazeEnabled",gazeEnabled},{"millMouseSpeed",millMouseSpeed},{"millMouseResponse",millMouseResponse},{"millMouseAdaptive",millMouseAdaptive},{"millMouseJitterRadius",millMouseJitterRadius},{"millMouseSnap",millMouseSnap},{"millMouseSnapDistance",millMouseSnapDistance},{"millMouseCursorFeedback",millMouseCursorFeedback},{"gazeFilterType",filterType},{"gazeFilterGain",filterGain},{"gazeSaccadeDistance",saccadeDistance},{"gazeSmoothingLevel",smoothingLevel},{"smoothWhenChangingGazeTarget",smoothTargetChanges},{"shortLabelScale",shortLabelScale},{"longLabelScale",longLabelScale}};
- values["invalidGazeToleranceMs"]=gazeToleranceMs;
- values["dwellGraceMs"]=dwellGraceValue;
- values["showPausedDwellProgress"]=showPausedDwellProgress;
- values["predictionTextScale"]=predictionTextScale;
- values["scratchpadTextScale"]=scratchpadTextScale;
- values["clampGazeForKeyboard"]=clampGazeForKeyboard;
- values["clampGazeForPointSelection"]=clampGazeForPointSelection;
- values["magnifierEnabled"]=magnifierEnabled;
- values["magnifierRefreshHz"]=magnifierRefreshHz;
- values["magnifierZoom"]=magnifierZoom;
- values["progressiveZoom"]=progressiveZoom;
- values["zoomDurationMs"]=zoomDurationMs;
- values["targetDwellEnabled"]=targetDwellEnabled;
- values["targetStartDwellMs"]=targetStartDwellMs;
- values["targetConfirmDwellMs"]=targetConfirmDwellMs;
- values["targetDwellRadius"]=targetDwellRadius;
- return values;
-}
-void Controller::syncSignInPreferences(){
- if(localTestBuild())return;
- if(signInMode||!desktopActive)return;
 #ifdef _WIN32
- profileStatus=WindowsSignIn::configure(true,signInPreferences(),true)?"Current preferences copied to login and secure desktop. Prediction is disabled there.":"Could not sync preferences. Install the trusted version of Gaze Grid and accept the administrator prompt.";
+QByteArray Controller::signInProfileData()const{
+ auto values=currentPreferences();
+ // A minimized surface is not a keyboard that Windows can open at sign-in.
+ values["startLayout"]=minimizedValue?(backStack.isEmpty()?startupLayout:backStack.last()):layoutName;
+ return WindowsSignIn::profileData(values);
+}
+#endif
+void Controller::syncSignInPreferences(){
+ if(localTestBuild()||signInMode||!desktopActive)return;
+#ifdef _WIN32
+ const auto data=signInProfileData();
+ if(data.isEmpty())profileStatus="Sign-in settings are invalid or too large. Nothing was copied.";
+ else profileStatus=WindowsSignIn::configure(true,data,true)?"Current preferences copied to login and secure desktop. Prediction is disabled there.":"Could not sync preferences. Install the trusted version of Gaze Grid and accept the administrator prompt.";
  emit changed();
 #endif
 }
 void Controller::configureSignIn(bool enabled){
- if(localTestBuild())return;
- if(signInMode||!desktopActive)return;
+ if(localTestBuild()||signInMode||!desktopActive)return;
 #ifdef _WIN32
- const auto values=signInPreferences();
- profileStatus=WindowsSignIn::configure(enabled,values)?(enabled?"This keyboard will start before Windows sign-in. Prediction is disabled there.":"Windows sign-in startup is disabled."):"Could not change sign-in startup. Install the trusted version of Gaze Grid and accept the administrator prompt.";
+ const auto data=enabled?signInProfileData():QByteArray("{}");
+ if(data.isEmpty())profileStatus="Sign-in settings are invalid or too large. Nothing was copied.";
+ else profileStatus=WindowsSignIn::configure(enabled,data)?(enabled?"This keyboard will start before Windows sign-in. Prediction is disabled there.":"Windows sign-in startup is disabled."):"Could not change sign-in startup. Install the trusted version of Gaze Grid and accept the administrator prompt.";
  emit changed();
 #endif
 }

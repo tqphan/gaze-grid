@@ -158,17 +158,29 @@ try {
         throw 'Installed application signature did not match gaze-grid.'
     }
     if (!$expectedUIAccess -and $signature.Status -ne 'NotSigned') { throw 'Declining must install the unsigned executable.' }
-    if ($mode -eq 'sign-in') {
+    if ($mode -in @('sign-in', 'sign-in-off')) {
         # The isolated CI runner is already elevated. Exercise the same helper
         # that Settings launches with an administrator prompt on a user's PC.
-        $preferences = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('{"startLayout":"main-14x1-top","keyboardScale":120,"gazeEnabled":false}'))
-        $helper = Start-Process $installed -Verb Open -ArgumentList @('--configure-sign-in', 'enable', $preferences) -PassThru
+        $operation = if ($expectedSignIn) { 'enable' } else { 'sync' }
+        $sample = @{
+            startLayout = 'main-14x1-top'; keyboardScale = 120; gazeEnabled = $false
+            restoreControl = 'strip'; stripThickness = 7; restoreDwellArea = 96
+            dwellGraceMs = 200; gazeIndicatorSize = 32; targetProgressStyle = 'pie'
+            speechVoice = 'private'; learning = $true; predictionMode = 'context'
+        } | ConvertTo-Json -Compress
+        $preferences = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($sample))
+        $helper = Start-Process $installed -Verb Open -WindowStyle Hidden -ArgumentList @('--configure-sign-in', $operation, $preferences) -PassThru
         $null = $helper.Handle
         if (!$helper.WaitForExit(30000)) { $helper.Kill(); throw 'Sign-in configuration helper timed out.' }
         if ($helper.ExitCode -ne 0) { throw 'Could not copy the selected keyboard to sign-in preferences.' }
         $shared = Get-ItemProperty 'HKLM:\SOFTWARE\gaze-grid\SignIn' -Name Profile
         $profile = [string]$shared.Profile | ConvertFrom-Json
         if ($profile.startLayout -ne 'main-14x1-top' -or $profile.keyboardScale -ne 120 -or $profile.predictionMode -ne 'off' -or $profile.learning) { throw 'Unexpected sign-in keyboard preferences.' }
+        if ($profile.restoreControl -ne 'strip' -or $profile.stripThickness -ne 7 -or $profile.restoreDwellArea -ne 96 -or
+            $profile.dwellGraceMs -ne 200 -or $profile.gazeIndicatorSize -ne 32 -or $profile.targetProgressStyle -ne 'pie' -or
+            $profile.gazeEnabled -or $profile.PSObject.Properties.Name -contains 'speechVoice') { throw 'Incorrect shared settings.' }
+        $currentStartup = (Get-ItemProperty $accessibility -Name Configuration -ErrorAction SilentlyContinue).Configuration -split ','
+        if (($atName -in $currentStartup) -ne $expectedSignIn) { throw 'Copying preferences changed the sign-in startup choice.' }
     }
     # Avoid inheriting Qt paths from the build environment: verify deployed plugins.
     Remove-Item Env:QT_PLUGIN_PATH -ErrorAction SilentlyContinue

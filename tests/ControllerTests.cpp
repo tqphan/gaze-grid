@@ -21,6 +21,7 @@
 #include <QStringListModel>
 #include <atomic>
 #ifdef _WIN32
+#include "WindowsSignIn.h"
 #include <qt_windows.h>
 #include <QOperatingSystemVersion>
 #include <QSettings>
@@ -90,6 +91,46 @@ class ControllerTests:public QObject {
  }
 private slots:
 #ifdef GAZE_GRID_WINDOWS
+ void signInSyncUsesLiveSettings(){
+  Controller desktop;desktop.resetPreferences();
+  desktop.openLayout("main-14x1-top",false);
+  desktop.setKeyboardScale(115);
+  desktop.setKeyCycleModes({"Repeat","Hold"});
+  const QVariantMap changedSettings{
+   {"restoreControl","button"},{"stripThickness",7},{"restoreDwellArea",84},{"restoreDwellMs",950},
+   {"restoreCorner",1},{"restoreWidth",96},{"restoreHeight",80},{"restoreOpacity",65},
+   {"dwellGraceMs",350},{"showPausedDwellProgress",false},{"repeatIntervalMs",400},
+   {"keyboardTransition","fade"},{"transitionDurationMs",250},{"gazeIndicatorColor","#123456"},
+   {"gazeIndicatorSize",38},{"gazeIndicatorOpacity",80},{"gazeIndicatorMorph",true},
+   {"clickDurationMs",150},{"hideKeyboardDuringMouseActions",true},{"hideKeyboardWhenTakingScreenshots",true},
+   {"magneticMouseRelative",true},{"magneticTargetAssist",true},{"targetAssistMode",1},{"targetAssistRange",90},
+   {"targetProgressColor","#ff00ff"},{"targetProgressStyle","pie"},{"targetProgressThickness",3},
+   {"scrollDeadzone",100},{"showScrollZones",true},{"scrollZoneOpacity",70},{"predictionTextScale",130},
+   {"cacheKeyboards",true},{"powerThrottling",1}
+  };
+  for(auto it=changedSettings.cbegin();it!=changedSettings.cend();++it)
+   QVERIFY2(desktop.setProperty(it.key().toLatin1(),it.value()),qPrintable(it.key()));
+  desktop.setLearning(true);
+  desktop.setPocketRuntime("private-runtime.exe");
+  const auto data=desktop.signInProfileData();
+  QVERIFY(!data.isEmpty());QVERIFY(!data.contains("private-runtime"));
+  const auto saved=WindowsSignIn::profileFromData(data);
+  QCOMPARE(WindowsSignIn::profileData(saved),data);
+  {
+   Controller login(true,saved);
+   QCOMPARE(login.property("layoutName").toString(),QString("main-14x1-top"));
+   QCOMPARE(login.keyboardScale(),115);
+   QCOMPARE(login.keyMode(),QString("Repeat"));QCOMPARE(login.keyCycleModes(),desktop.keyCycleModes());
+   for(auto it=changedSettings.cbegin();it!=changedSettings.cend();++it)
+    QVERIFY2(login.property(it.key().toLatin1())==it.value(),qPrintable(it.key()));
+   QCOMPARE(login.predictionMode(),QString("off"));QVERIFY(!login.learningEnabled());
+   QVERIFY(login.pocketRuntime().isEmpty());
+  }
+  desktop.openLayout("minimized-off-screen-top",true);
+  const auto minimized=WindowsSignIn::profileFromData(desktop.signInProfileData());
+  QCOMPARE(minimized["startLayout"].toString(),QString("main-14x1-top"));
+  desktop.resetPreferences();
+ }
  void gameModeFollowsWindowsAccount(){
   QSettings gameBar(appConfigDirectory()+"/gamebar.ini",QSettings::IniFormat);
   gameBar.remove("AutoGameModeEnabled");gameBar.sync();
@@ -1500,10 +1541,25 @@ private slots:
   QCOMPARE(c.keyboardScale(),120);QCOMPARE(c.keyboardHorizontalOffset(),15);
  }
  void stripPreferencesPersistAndValidate(){
-  {Controller c;c.setProperty("restoreControl","strip");c.setProperty("stripThickness",3);c.setProperty("restoreDwellArea",40);c.setProperty("restoreDwellMs",1000);QVERIFY(c.savePreferences());}
-  {Controller c;QCOMPARE(c.property("restoreControl").toString(),QString("strip"));QCOMPARE(c.property("stripThickness").toInt(),3);QCOMPARE(c.property("restoreDwellArea").toInt(),40);QCOMPARE(c.property("restoreDwellMs").toInt(),1000);
-   c.resetPreferences();QCOMPARE(c.property("restoreControl").toString(),QString("button"));QCOMPARE(c.property("stripThickness").toInt(),2);QCOMPARE(c.property("restoreDwellArea").toInt(),24);QCOMPARE(c.property("restoreDwellMs").toInt(),750);}
   auto values=ProfileStore::defaults();
+  QCOMPARE(values["restoreControl"].toString(),QString("strip"));
+  QCOMPARE(values["stripThickness"].toInt(),4);
+  QCOMPARE(values["restoreDwellArea"].toInt(),128);
+  QCOMPARE(values["restoreDwellMs"].toInt(),750);
+  QCOMPARE(values["restoreOpacity"].toInt(),100);
+  const QVariantMap custom{{"restoreControl","button"},{"stripThickness",3},{"restoreDwellArea",40},
+                           {"restoreDwellMs",1000},{"restoreOpacity",50}};
+  {
+   Controller c;
+   for(auto it=custom.cbegin();it!=custom.cend();++it)QVERIFY(c.setProperty(it.key().toLatin1(),it.value()));
+   QVERIFY(c.savePreferences());
+  }
+  {
+   Controller c;
+   for(auto it=custom.cbegin();it!=custom.cend();++it)QCOMPARE(c.property(it.key().toLatin1()),it.value());
+   c.resetPreferences();
+   for(const auto &key:custom.keys())QCOMPARE(c.property(key.toLatin1()),values[key].toVariant());
+  }
   for(const auto &key:{"restoreControl","stripThickness","restoreDwellArea","restoreDwellMs"}){
    auto invalid=values;invalid[key]="invalid";QVERIFY(!ProfileStore::valid(invalid));
    values.remove(key);QVERIFY(ProfileStore::valid(values));
@@ -1511,6 +1567,13 @@ private slots:
   for(const auto &entry:QList<QPair<QString,int>>{{"stripThickness",0},{"stripThickness",17},{"restoreDwellArea",-1},{"restoreDwellArea",129},{"restoreDwellMs",249},{"restoreDwellMs",2501}}){
    auto invalid=values;invalid[entry.first]=entry.second;QVERIFY(!ProfileStore::valid(invalid));
   }
+  // Older profiles may have no strip settings.
+  QString error;QVERIFY(ProfileStore(QDir(appConfigDirectory()).filePath("profile.json")).save(values,error));
+  Controller legacy;
+  QCOMPARE(legacy.property("restoreControl").toString(),QString("strip"));
+  QCOMPARE(legacy.property("stripThickness").toInt(),4);
+  QCOMPARE(legacy.property("restoreDwellArea").toInt(),128);
+  QCOMPARE(legacy.property("restoreDwellMs").toInt(),750);
  }
  void restoreDimensionsPersistAndMigrate(){
   {Controller c;c.setRestoreCorner(1);c.setRestoreWidth(96);c.setRestoreHeight(48);QVERIFY(c.savePreferences());}
