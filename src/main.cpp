@@ -32,6 +32,7 @@
 #include <QDBusMessage>
 #endif
 #include "Controller.h"
+#include "ProfileStore.h"
 #include "AppPaths.h"
 #include "KeyboardPack.h"
 #include "KeyboardEditor.h"
@@ -833,6 +834,7 @@ int main(int argc,char **argv){
   return app.exec();
  }
  if(app.arguments().contains("--restore-opacity-ui-check")){
+  controller.setProperty("restoreControl","button");
   window->setProperty("gazeCheck",true);window->setProperty("gazeEnabled",false);
   controller.setProperty("paused",false);controller.setRestoreWidth(64);controller.setRestoreHeight(64);
   controller.openLayout("minimized-off-screen-bottom",false);
@@ -1242,19 +1244,22 @@ int main(int argc,char **argv){
   poll->start();QTimer::singleShot(4000,&app,[&]{QTextStream(stderr)<<"FAIL: startup dwell timed out"<<Qt::endl;app.exit(2);});
  }
  if(app.arguments().contains("--edge-strip-ui-check")){
-  controller.setProperty("paused",false);controller.setProperty("restoreControl","strip");
-  controller.setProperty("stripThickness",2);controller.setProperty("restoreDwellArea",24);controller.setProperty("restoreDwellMs",250);
+  const auto defaults=ProfileStore::defaults();
+  controller.setProperty("paused",false);controller.setProperty("restoreControl",defaults["restoreControl"].toString());
+  const int thickness=defaults["stripThickness"].toInt();
+  const int depth=defaults["restoreDwellArea"].toInt();
+  controller.setProperty("stripThickness",thickness);controller.setProperty("restoreDwellArea",depth);controller.setProperty("restoreDwellMs",250);
   window->setProperty("gazeEnabled",true);window->setProperty("trackerConnected",true);
   auto poll=new QTimer(&app);poll->setInterval(25);
-  QObject::connect(poll,&QTimer::timeout,&app,[&,edge=0,tick=0]()mutable{
+  QObject::connect(poll,&QTimer::timeout,&app,[&,thickness,depth,edge=0,tick=0]()mutable{
    const QString original=edge==0?"main-14x1-bottom":"main-14x1-top";
    if(tick==0){controller.openLayout(original,false);controller.openLayout(edge==0?"minimized-off-screen-bottom":"minimized-off-screen-top",true);}
    const double sw=window->property("screenWidth").toDouble(),sh=window->property("screenHeight").toDouble();
    const double x=window->property("logicalX").toDouble()+window->width()/2.;
-   const double y=edge==0?sh-10:10; // Inside dwell area, outside the two-pixel strip.
+   const double y=edge==0?sh-depth:depth; // Inside the gaze area, outside the visible strip.
    auto gaze=[&](double px,double py,bool valid=true){emit controller.gazePoint(px/sw,py/sh,valid);};
    if(tick<18){
-    if(!controller.minimized()||window->height()!=2||window->property("logicalY").toInt()!=(edge==0?int(sh)-2:0)){
+    if(!controller.minimized()||window->height()!=thickness||window->property("logicalY").toInt()!=(edge==0?int(sh)-thickness:0)){
      QTextStream(stderr)<<"FAIL: strip restored before looking away or left the screen edge"<<Qt::endl;app.exit(2);return;
     }
     gaze(x,y);
@@ -1288,6 +1293,7 @@ int main(int argc,char **argv){
   poll->start();QTimer::singleShot(12000,&app,[&]{app.exit(2);});
  }
  if(app.arguments().contains("--dwell-minimize-check")){
+  controller.setProperty("restoreControl","button");
   controller.setRestoreCorner(0);controller.setRestoreWidth(40);controller.setRestoreHeight(128);
   controller.setProperty("paused",false);controller.setProperty("dwellMs",250);
   controller.openLayout("main-14x1-bottom",false);window->setProperty("gazeEnabled",true);window->setProperty("trackerConnected",true);

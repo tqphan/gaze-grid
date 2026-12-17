@@ -211,6 +211,9 @@ public:
  void setDesktopActive(bool active);
  Q_INVOKABLE void configureSignIn(bool enabled);
  Q_INVOKABLE void syncSignInPreferences();
+#ifdef GAZE_GRID_WINDOWS
+ QByteArray signInProfileData()const;
+#endif
  Q_INVOKABLE void updateKeyboardMask(QObject *window,const QVariantList &rectangles,bool enabled);
  int getMagnifierRefreshHz()const{return magnifierRefreshHz;}
  void setMagnifierRefreshHz(int hz);
@@ -412,7 +415,8 @@ private:
  int speechProfileIndex=0;
  void applySpeechProfile();
  void speechProfileEdited();
- QJsonObject signInPreferences() const;
+ QJsonObject currentPreferences()const;
+ void applyPowerThrottling(int mode);
  void stopTracker();
  void scheduleTrackerRetry();
  bool isSleepKey(const QString &key) const;
@@ -528,10 +532,11 @@ private:
  int keyboardHorizontalOffsetValue=0;
  int keyboardVerticalOffsetValue=0;
  bool minimizedValue=false;
- QString restoreControl="button";
- int stripThickness=2,restoreDwellArea=24,restoreDwellMs=750;
- int restoreOpacity=100;
- int recoveryCorner=2,recoveryWidth=64,recoveryHeight=64;
+ void loadMinimizePreferences(const QJsonObject &defaults,const QJsonObject &saved={});
+ QString restoreControl;
+ int stripThickness=0,restoreDwellArea=0,restoreDwellMs=0;
+ int restoreOpacity=0;
+ int recoveryCorner=0,recoveryWidth=0,recoveryHeight=0;
  QString keyboardTheme="system";
  QString keyboardTransition="instant";
  int transitionDurationMs=180,layoutTransitionDirection=1;

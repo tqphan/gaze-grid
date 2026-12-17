@@ -12,22 +12,50 @@
 #include <objbase.h>
 namespace {
 const QString settingsPath="HKEY_LOCAL_MACHINE\\SOFTWARE\\gaze-grid\\SignIn";
+constexpr int maxProfileBytes=16384;
+
+// Only validated controls used by the sign-in keyboard may leave the user profile.
+QJsonObject sharedSettings(const QJsonObject &source){
+ QJsonObject result;
+ for(const auto &key:{
+     "startLayout","keyboardGeometry","keyboardScale","keyboardWidthScale","keyboardHorizontalOffset","keyboardVerticalOffset",
+     "keyboardTheme","keyboardTransition","transitionDurationMs","shortLabelScale","longLabelScale","scratchpadTextScale","predictionTextScale",
+     "latchStyle","lockStyle","dwellIndicatorStyle","cacheKeyboards","processPriority","powerThrottling",
+     "restoreControl","stripThickness","restoreDwellArea","restoreDwellMs","restoreCorner","restoreWidth","restoreHeight","restoreOpacity",
+     "keyMode","buttonMode","keyCycleModes","repeatIntervalMs","preserveTogglesBetweenLayouts","cycleModifiersOnHover",
+     "clickDurationMs","hideKeyboardDuringMouseActions","hideKeyboardWhenTakingScreenshots",
+     "dwellMs","groupDwellTimes","dwellGraceMs","showPausedDwellProgress","invalidGazeToleranceMs",
+     "gazeEnabled","clampGazeForKeyboard","clampGazeForPointSelection","gazeFilterType","gazeFilterGain",
+     "gazeSaccadeDistance","gazeSmoothingLevel","smoothWhenChangingGazeTarget",
+     "gazeIndicatorSize","gazeIndicatorOpacity","gazeIndicatorColor","gazeIndicatorMorph",
+     "millMouseSpeed","millMouseResponse","millMouseAdaptive","millMouseJitterRadius","millMouseSnap","millMouseSnapDistance","millMouseCursorFeedback",
+     "magneticMouseRelative","magneticTargetAssist","targetAssistStrength","targetAssistRange","targetAssistRetention",
+     "targetAssistMode","targetAssistEdgeRange","targetAssistEdgeInset",
+     "scrollSpeed","scrollDeadzone","scrollAxis","clampScrollGaze","cancelScrollOffscreen","showScrollZones","scrollZoneOpacity","scrollZoneColor",
+     "magnifierRefreshHz","magnifierEnabled","magnifierZoom","progressiveZoom","zoomDurationMs",
+     "targetDwellEnabled","targetStartDwellMs","targetConfirmDwellMs","targetDwellRadius",
+     "targetProgressStyle","targetProgressSize","targetProgressThickness","targetProgressOpacity","targetProgressColor"}){
+  if(source.contains(key))result[key]=source[key];
+ }
+ result["predictionMode"]="off";result["learning"]=false;
+ return result;
+}
 }
 QJsonObject WindowsSignIn::validatedProfile(const QJsonObject &source){
  auto result=ProfileStore::defaults();
- // Only keyboard presentation, gaze and magnifier preferences cross the desktop boundary.
- for(const auto &name:{"magnifierRefreshHz","magnifierEnabled","magnifierZoom","progressiveZoom","zoomDurationMs","targetDwellEnabled","targetStartDwellMs","targetConfirmDwellMs","targetDwellRadius"})
-  if(source.contains(name))result[name]=source[name];
- for(const auto &name:{"millMouseSpeed","millMouseResponse","millMouseAdaptive","millMouseJitterRadius","millMouseSnap","millMouseSnapDistance","millMouseCursorFeedback"})
-  if(source.contains(name))result[name]=source[name];
- for(const auto &name:{"startLayout","keyboardGeometry","keyboardScale","keyboardWidthScale","keyboardHorizontalOffset","keyboardVerticalOffset","keyboardTheme","groupDwellTimes","dwellMs","dwellIndicatorStyle","latchStyle","lockStyle","gazeEnabled","clampGazeForKeyboard","clampGazeForPointSelection","invalidGazeToleranceMs","gazeFilterType","gazeFilterGain","gazeSaccadeDistance","gazeSmoothingLevel","smoothWhenChangingGazeTarget","shortLabelScale","longLabelScale","scratchpadTextScale"})
-  if(source.contains(name))result[name]=source[name];
- result["predictionMode"]="off";result["learning"]=false;
+ const auto shared=sharedSettings(source);
+ for(auto it=shared.begin();it!=shared.end();++it)result[it.key()]=it.value();
  if(!ProfileStore::valid(result))return {};
  const auto layout=result["startLayout"].toString();
  if(layout.isEmpty()||layout.contains('/')||layout.contains('\\')||layout.contains("..")||layout.startsWith("minimized-off-screen-")
     ||!QFileInfo::exists(keyboardPackDirectory()+"/"+layout+".xml"))return {};
  return result;
+}
+QByteArray WindowsSignIn::profileData(const QJsonObject &source){
+ const auto values=validatedProfile(source);
+ if(values.isEmpty())return {};
+ const auto data=QJsonDocument(sharedSettings(values)).toJson(QJsonDocument::Compact);
+ return data.size()<=maxProfileBytes?data:QByteArray{};
 }
 bool WindowsSignIn::secureDesktop(){
  wchar_t name[256]{};DWORD length=0;
@@ -60,7 +88,7 @@ QJsonObject WindowsSignIn::profileFromData(const QByteArray &data){
  // An explicitly saved gaze opt-out still wins over this login-only default.
  auto defaults=ProfileStore::defaults();defaults["gazeEnabled"]=true;
  QJsonObject result;
- if(data.size()<=16384){
+ if(data.size()<=maxProfileBytes){
   const auto document=QJsonDocument::fromJson(data);
   if(document.isObject()){
    auto source=document.object();
@@ -79,20 +107,27 @@ int WindowsSignIn::setup(const QStringList &arguments){
  auto mode=arguments[index+1];auto data=arguments[index+2].toLatin1();
  if((mode!="enable"&&mode!="disable"&&mode!="sync")||data.size()>24000)return 2;
  if(!registered())return 2;
- auto values=validatedProfile(QJsonDocument::fromJson(QByteArray::fromBase64(data)).object());
- if(values.isEmpty())return 2;
- QSettings settings(settingsPath,QSettings::NativeFormat);
- if(mode!="disable")settings.setValue("Profile",QString::fromUtf8(QJsonDocument(values).toJson(QJsonDocument::Compact)));
- settings.sync();if(settings.status()!=QSettings::NoError)return 2;
+ const auto decoded=QByteArray::fromBase64(data,QByteArray::AbortOnBase64DecodingErrors);
+ if(decoded.size()>maxProfileBytes)return 2;
+ const auto document=QJsonDocument::fromJson(decoded);
+ if(!document.isObject())return 2;
+ if(mode!="disable"){
+  // Revalidate at the elevated boundary, including the size the reader accepts.
+  const auto safe=profileData(document.object());
+  if(safe.isEmpty())return 2;
+  QSettings settings(settingsPath,QSettings::Registry64Format);
+  settings.setValue("Profile",QString::fromUtf8(safe));
+  settings.sync();if(settings.status()!=QSettings::NoError)return 2;
+ }
  if(mode=="sync")return 0;
  if(SignInRegistry::set(HKEY_LOCAL_MACHINE,SignInRegistry::key,mode=="enable")!=ERROR_SUCCESS)return 2;
  QSettings installer("HKEY_LOCAL_MACHINE\\SOFTWARE\\gaze-grid\\Installer",QSettings::NativeFormat);
  installer.setValue("SignIn",mode=="enable"?"1":"0");installer.sync();
  return installer.status()==QSettings::NoError?0:2;
 }
-bool WindowsSignIn::configure(bool enabled,const QJsonObject &values,bool profileOnly){
- const auto safe=validatedProfile((enabled||profileOnly)?values:ProfileStore::defaults());if(safe.isEmpty())return false;
- auto parameters=QString("--configure-sign-in %1 %2").arg(profileOnly?"sync":enabled?"enable":"disable",QString::fromLatin1(QJsonDocument(safe).toJson(QJsonDocument::Compact).toBase64()));
+bool WindowsSignIn::configure(bool enabled,const QByteArray &data,bool profileOnly){
+ if(data.isEmpty()||data.size()>maxProfileBytes)return false;
+ auto parameters=QString("--configure-sign-in %1 %2").arg(profileOnly?"sync":enabled?"enable":"disable",QString::fromLatin1(data.toBase64()));
  const auto executable=QCoreApplication::applicationFilePath().toStdWString();const auto args=parameters.toStdWString();
  bool success=false;
  // ShellExecuteEx can itself wait for UAC. Keep the UI event loop running so

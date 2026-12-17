@@ -3,9 +3,37 @@
 #include "WindowsSignIn.h"
 #include "ProfileStore.h"
 #include <QUuid>
+#include <QJsonDocument>
 class WindowsSignInTests:public QObject {
  Q_OBJECT
 private slots:
+ void sharedDataExcludesPersonalAndUnknownFields(){
+  auto values=ProfileStore::defaults();
+  values["speechProfiles"]="private phrases";values["speechEngine"]="pocket";values["pocketRuntime"]="private executable";
+  values["pocketModel"]="private model";values["speechVoice"]="private voice";values["localImeLocale"]="ja_JP";
+  values["unknownSetting"]="private value";values["learning"]=true;values["predictionMode"]="context";
+  values["processPriority"]=1;values["powerThrottling"]=2;values["restoreControl"]="button";values["restoreDwellArea"]=90;
+  const auto data=WindowsSignIn::profileData(values);
+  QVERIFY(!data.isEmpty());QVERIFY(!data.contains("private"));
+  const auto shared=QJsonDocument::fromJson(data).object();
+  for(const auto &key:{"speechProfiles","speechEngine","pocketRuntime","pocketModel","speechVoice","localImeLocale","unknownSetting"})
+   QVERIFY(!shared.contains(key));
+  QCOMPARE(shared["predictionMode"].toString(),QString("off"));QCOMPARE(shared["learning"],QJsonValue(false));
+  const auto loaded=WindowsSignIn::profileFromData(data);
+  for(const auto &key:{"processPriority","powerThrottling","restoreControl","restoreDwellArea"})QCOMPARE(loaded[key],values[key]);
+ }
+ void sharedDataRejectsInvalidOrUnreadableProfiles(){
+  for(const auto &key:{"restoreControl","stripThickness","dwellGraceMs","gazeIndicatorColor","targetProgressStyle","scrollSpeed","powerThrottling"}){
+   auto values=ProfileStore::defaults();values[key]="invalid";
+   QVERIFY2(WindowsSignIn::profileData(values).isEmpty(),key);
+  }
+  auto values=ProfileStore::defaults();
+  QJsonObject geometry;
+  for(int i=0;i<500;++i)geometry[QString("keyboard-%1").arg(i)]=QJsonObject{{"keyboardScale",105}};
+  values["keyboardGeometry"]=geometry;
+  QVERIFY(ProfileStore::valid(values));
+  QVERIFY(WindowsSignIn::profileData(values).isEmpty());
+ }
  void loginDefaultsEnableGazeWithoutReadingPersonalPreferences(){
   for(const QByteArray data:{QByteArray{},QByteArray("{broken"),QByteArray("[]"),QByteArray(16385,'x'),QByteArray("{}"),QByteArray("{\"gazeEnabled\":\"true\"}")}){
    const auto values=WindowsSignIn::profileFromData(data);

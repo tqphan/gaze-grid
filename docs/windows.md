@@ -187,15 +187,23 @@ This uses Windows' assistive-technology startup mechanism, rather than a user
 Startup-folder shortcut. It does not replace any Windows accessibility executable
 or disable the secure desktop.
 
-To copy your current preferences after installation, open **Settings → Keyboard
-→ Windows sign-in**, then clear and select **Use this keyboard at sign-in**.
-Alternatively, click **Sync current settings** in the same section to refresh
-the login and secure desktop preferences without changing sign-in startup.
-This also works when sign-in startup is disabled, for UAC use while gaze-grid is running.
-Accept the administrator prompt to copy the selected
-installed layout, keyboard appearance, dwell timing, and gaze preferences to a
-protected machine-wide configuration. Use **Sync current settings** again after changing
-preferences. Clearing **Use this keyboard at sign-in** removes gaze-grid from startup
+Open **Settings → System → Windows sign-in → Sync current settings** and accept
+the administrator prompt. Sync copies the current settings, including unsaved
+changes, into the shared Windows sign-in profile. The next sign-in or secure
+desktop session uses that copy. Sync leaves the sign-in startup choice alone
+and also works for UAC when sign-in startup is disabled.
+
+Sync includes the active installed keyboard, per-keyboard geometry, appearance,
+minimize controls, dwell and input behavior, gaze, mouse and target assistance,
+scrolling, magnifier, keyboard caching, process priority, and power throttling.
+If the keyboard is minimized, Sync uses the keyboard it will restore.
+Personal phrases, speech engines and voices, learned words, local input methods,
+and Windows account settings such as GPU preference and Game Mode stay local.
+Prediction and learning stay off on the secure desktop.
+
+Enabling **Use this keyboard at sign-in** copies the same settings.
+Use **Sync current settings** again after changing preferences.
+Clearing **Use this keyboard at sign-in** removes gaze-grid from startup
 without changing other accessibility tools. Repair preserves the selected mode;
 uninstall removes gaze-grid's registration and startup entry.
 
