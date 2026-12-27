@@ -9,6 +9,7 @@
 #include <QObject>
 #include <QStringList>
 #include <QTimer>
+#include <functional>
 #include <string>
 
 namespace WindowsDesktop {
@@ -37,14 +38,16 @@ bool inputDesktopActive();
 class Monitor:public QObject {
  Q_OBJECT
 public:
- explicit Monitor(QObject *parent=nullptr);
+ explicit Monitor(QObject *parent=nullptr,std::function<bool()> probe=inputDesktopActive);
  bool active()const{return currentActive;}
  void start();
+ bool startForSignIn(int timeoutMs=30000);
 signals:
  void activeChanged(bool active);
 private:
  void sample();
  QTimer timer;
+ std::function<bool()> probe;
  bool known=false,currentActive=false;
 };
 }

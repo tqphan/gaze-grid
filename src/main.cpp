@@ -269,11 +269,14 @@ int main(int argc,char **argv){
  }
 #endif
 #ifdef _WIN32
- Controller controller(signInMode,signInMode?WindowsSignIn::profile():QJsonObject{});
  std::unique_ptr<WindowsDesktop::Monitor> desktopMonitor;
- std::unique_ptr<WindowsTextContext> textContextMonitor;
  if(keyboardInstance){
   desktopMonitor=std::make_unique<WindowsDesktop::Monitor>();
+  if(secureDesktop&&!desktopMonitor->startForSignIn())return 0;
+ }
+ Controller controller(signInMode,signInMode?WindowsSignIn::profile():QJsonObject{});
+ std::unique_ptr<WindowsTextContext> textContextMonitor;
+ if(desktopMonitor){
   QObject::connect(desktopMonitor.get(),&WindowsDesktop::Monitor::activeChanged,&controller,[&](bool active){
    if(textContextMonitor)textContextMonitor->setEnabled(active);
    controller.setDesktopActive(active);
@@ -288,8 +291,7 @@ int main(int argc,char **argv){
    controller.setDesktopCompletionProvider(&WindowsTextContext::replaceCurrent);
    textContextMonitor->start();
   }
-  desktopMonitor->start();
-  if(secureDesktop&&!desktopMonitor->active())return 0;
+  if(!secureDesktop)desktopMonitor->start();
  }
 #else
  Controller controller;

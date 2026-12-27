@@ -212,6 +212,9 @@ gaze-grid acquires a session-local lock for the window station and desktop befor
 loading its interface or starting eye tracking. Repeated launches, including
 broker launches, exit without sending accessibility notifications. gaze-grid
 detects the Winlogon desktop and selects the restricted sign-in interface there.
+If Windows launches the keyboard before that desktop is active, Gaze Grid
+checks every 100 ms for up to 30 seconds. It shows the keyboard and starts
+any enabled eye tracking only after activation. If the wait expires, it exits.
 It uses the existing keyboard rendering, navigation, key output, and dwell logic.
 Prediction stays off even after switching layouts. Conversation layouts allow
 editing the local scratchpad in memory; keys in desktop-control layouts are not

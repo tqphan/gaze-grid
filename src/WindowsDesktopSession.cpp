@@ -1,7 +1,9 @@
 #include "WindowsDesktopSession.h"
 #include <QCryptographicHash>
+#include <QEventLoop>
 #include <wtsapi32.h>
 #include <cwchar>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -80,7 +82,7 @@ bool WindowsDesktop::inputDesktopActive(){
  CloseDesktop(input);
  return valid&&_wcsicmp(active.c_str(),current.c_str())==0;
 }
-WindowsDesktop::Monitor::Monitor(QObject *parent):QObject(parent),timer(this){
+WindowsDesktop::Monitor::Monitor(QObject *parent,std::function<bool()> probe):QObject(parent),timer(this),probe(std::move(probe)){
  timer.setInterval(100);timer.setTimerType(Qt::PreciseTimer);
  connect(&timer,&QTimer::timeout,this,&Monitor::sample);
 }
@@ -88,8 +90,19 @@ void WindowsDesktop::Monitor::start(){
  if(timer.isActive())return;
  timer.start();sample();
 }
+bool WindowsDesktop::Monitor::startForSignIn(int timeoutMs){
+ // Windows can launch the keyboard before Winlogon owns input. Keep polling
+ // without creating the keyboard or connecting the tracker until it does.
+ start();
+ if(currentActive)return true;
+ QEventLoop wait;
+ connect(this,&Monitor::activeChanged,&wait,&QEventLoop::quit);
+ QTimer::singleShot(timeoutMs,&wait,&QEventLoop::quit);
+ wait.exec(QEventLoop::ExcludeUserInputEvents);
+ return currentActive;
+}
 void WindowsDesktop::Monitor::sample(){
- const bool next=inputDesktopActive();
+ const bool next=probe();
  if(known&&currentActive==next)return;
  known=true;currentActive=next;emit activeChanged(currentActive);
 }

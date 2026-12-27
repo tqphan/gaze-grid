@@ -100,6 +100,32 @@ private slots:
   monitor.start();QCOMPARE(changed.size(),1);QCOMPARE(changed.front().front().toBool(),monitor.active());
   monitor.start();QCOMPARE(changed.size(),1);
  }
+ void signInStartsImmediatelyWhenActive(){
+  int samples=0;
+  WindowsDesktop::Monitor monitor(nullptr,[&]{++samples;return true;});
+  QVERIFY(monitor.startForSignIn(1000));
+  QCOMPARE(samples,1);
+ }
+ void signInWaitsForActivationThenReportsDesktopLoss(){
+  int samples=0;bool switchedAway=false;
+  WindowsDesktop::Monitor monitor(nullptr,[&]{return ++samples>=3&&!switchedAway;});
+  QSignalSpy changed(&monitor,&WindowsDesktop::Monitor::activeChanged);
+  QVERIFY(monitor.startForSignIn(3000));
+  QCOMPARE(changed.size(),2);
+  QCOMPARE(changed.at(0).front().toBool(),false);
+  QCOMPARE(changed.at(1).front().toBool(),true);
+  switchedAway=true;
+  QTRY_VERIFY_WITH_TIMEOUT(!monitor.active(),1000);
+  QCOMPARE(changed.size(),3);
+  QCOMPARE(changed.last().front().toBool(),false);
+ }
+ void signInTimesOutWithoutActivation(){
+  WindowsDesktop::Monitor monitor(nullptr,[]{return false;});
+  QSignalSpy changed(&monitor,&WindowsDesktop::Monitor::activeChanged);
+  QVERIFY(!monitor.startForSignIn(250));
+  QCOMPARE(changed.size(),1);
+  QVERIFY(!monitor.active());
+ }
 };
 int main(int argc,char **argv){
  QCoreApplication application(argc,argv);const auto arguments=application.arguments();
